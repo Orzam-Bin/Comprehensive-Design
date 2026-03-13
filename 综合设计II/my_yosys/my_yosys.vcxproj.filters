@@ -1,0 +1,78 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="源文件">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="头文件">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="资源文件">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="源文件\Verilog Compiler">
+      <UniqueIdentifier>{de3731d7-f494-40ed-995e-1fedf4ea9e88}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="源文件\Netlist Plotter">
+      <UniqueIdentifier>{6ef99fcf-f1e6-4f62-bd5b-d0c4052a464c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="源文件\Yosys Optimization">
+      <UniqueIdentifier>{1fd52183-4cde-42c3-bb4a-6ec4e696f0b1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="头文件\Verilog Compiler">
+      <UniqueIdentifier>{a38edb5f-d1de-4237-91e8-1132b99af5ea}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="头文件\Netlist Plotter">
+      <UniqueIdentifier>{a8d5a019-faab-44ac-8f60-92beeb06be29}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="头文件\Yosys Optimization">
+      <UniqueIdentifier>{be8e5f98-8681-48c8-a214-07832a4ea11c}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="Yosys Optimization\opt.cpp">
+      <Filter>源文件\Yosys Optimization</Filter>
+    </ClCompile>
+    <ClCompile Include="Verilog Compiler\ast-to-rtl.cpp">
+      <Filter>源文件\Verilog Compiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Verilog Compiler\compiler.cpp">
+      <Filter>源文件\Verilog Compiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Verilog Compiler\lexer.cpp">
+      <Filter>源文件\Verilog Compiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Verilog Compiler\parser.cpp">
+      <Filter>源文件\Verilog Compiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Netlist Plotter\net.cpp">
+      <Filter>源文件\Netlist Plotter</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Netlist Plotter\net.h">
+      <Filter>头文件\Netlist Plotter</Filter>
+    </ClInclude>
+    <ClInclude Include="Verilog Compiler\ast-to-rtl.h">
+      <Filter>头文件\Verilog Compiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Verilog Compiler\compiler.h">
+      <Filter>头文件\Verilog Compiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Verilog Compiler\lexer.h">
+      <Filter>头文件\Verilog Compiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Verilog Compiler\parser.h">
+      <Filter>头文件\Verilog Compiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Yosys Optimization\opt.h">
+      <Filter>头文件\Yosys Optimization</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

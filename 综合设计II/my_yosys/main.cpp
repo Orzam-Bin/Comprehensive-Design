@@ -7,6 +7,7 @@
 #include "./Verilog Compiler/compiler.h"
 #include "./Netlist Plotter/net.h"
 #include "./Yosys Optimization/opt.h"
+#include "Common/common.h"
 
 void printHelp() {
     std::cout << "========================================================================================================================" << std::endl;
@@ -56,12 +57,16 @@ void processCommand(const std::string& verilogFile, const std::string& mode) {
     if (mode == "mine") {
         std::cout << "使用自定义前端进行综合: " << filePath << std::endl;
         // 调用自定义的前端进行综合
-        // 例如: auto rtlNetlist = Compiler::compile(filePath);
+        Compiler verilogCompiler;
+        RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath);
+		// 输出 RTLIL 设计信息
+		std::cout << "综合完成，RTLIL 设计包含 " << rtlilDesign.modules.size() << " 个模块。" << std::endl;
     }
     else if (mode == "yosys") {
         std::cout << "使用原版 Yosys 进行综合: " << filePath << std::endl;
         // 调用原版 Yosys 进行综合
-        // 示例: system(("yosys -p 'synth; write_verilog output.v' " + filePath).c_str());
+        std::string commandToRun = "yosys -p \"synth; write_verilog output.v\" " + filePath;
+        system(commandToRun.c_str());
     }
     else {
         std::cerr << "错误：无效的工作模式: " << mode << std::endl;

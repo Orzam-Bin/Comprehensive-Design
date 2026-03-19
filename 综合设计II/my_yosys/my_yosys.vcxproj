@@ -132,6 +132,10 @@
     <ClCompile Include="Yosys Optimization\opt.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Common\ast.h" />
+    <ClInclude Include="Common\common.h" />
+    <ClInclude Include="Common\rtlil.h" />
+    <ClInclude Include="Common\token.h" />
     <ClInclude Include="Netlist Plotter\net.h" />
     <ClInclude Include="Verilog Compiler\ast-to-rtl.h" />
     <ClInclude Include="Verilog Compiler\compiler.h" />

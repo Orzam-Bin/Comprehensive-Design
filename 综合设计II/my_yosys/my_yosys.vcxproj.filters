@@ -31,6 +31,9 @@
     <Filter Include="头文件\Yosys Optimization">
       <UniqueIdentifier>{be8e5f98-8681-48c8-a214-07832a4ea11c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="头文件\Common">
+      <UniqueIdentifier>{ef938668-4d68-45fb-8a81-a4fad920cc37}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp">
@@ -73,6 +76,18 @@
     </ClInclude>
     <ClInclude Include="Yosys Optimization\opt.h">
       <Filter>头文件\Yosys Optimization</Filter>
+    </ClInclude>
+    <ClInclude Include="Common\ast.h">
+      <Filter>头文件\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Common\rtlil.h">
+      <Filter>头文件\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Common\token.h">
+      <Filter>头文件\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="Common\common.h">
+      <Filter>头文件\Common</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

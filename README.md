@@ -13,6 +13,12 @@
     - 输入：string (Verilog代码)
     - 输出：vector <token>
     - 要求：支持 assign；&，|，！；标识符
+    - 完善
+      - 注释处理：实现忽略 // 与 /*  */ 两种注释的代码逻辑
+      - 多字符操作符：完成多字符的解析，如逻辑与或 &&, ||，关系运算 ==, !=, <, >, <=, >=，移位运算 <<, >>
+      - 关键符号与数组支持：位拼接符 {}，返回选择符 [] 以及冒号: ，取反运算符 ~ 和事件控制符@的解析处理
+      - 关键字补充：如reg,always,initial,begin,end,if,else的解析
+      - nextToken重构一下，用switch和case的组合，不要if-else if
   - parser
     - 输入：vector <token>
     - 输出：AST

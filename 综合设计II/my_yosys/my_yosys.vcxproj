@@ -143,6 +143,9 @@
     <ClInclude Include="Verilog Compiler\parser.h" />
     <ClInclude Include="Yosys Optimization\opt.h" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Test\test_1.v" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

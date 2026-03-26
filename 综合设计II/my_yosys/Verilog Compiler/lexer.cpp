@@ -165,6 +165,10 @@ Token Lexer::nextToken() {
         pos_++;
         return Token{ TOKEN_SEMICOLON, ";" };
     }
+    else if (curr_char == ',') {
+        pos_++;
+        return Token{ TOKEN_COMMA, "," };
+    }
     else if (curr_char == '(') {
         pos_++;
         return Token{ TOKEN_LPAREN, "(" };

@@ -1,0 +1,1 @@
+module t;assign a=1;endmodule

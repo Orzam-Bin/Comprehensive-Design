@@ -34,6 +34,9 @@
     <Filter Include="头文件\Common">
       <UniqueIdentifier>{ef938668-4d68-45fb-8a81-a4fad920cc37}</UniqueIdentifier>
     </Filter>
+    <Filter Include="资源文件\Test">
+      <UniqueIdentifier>{bc63057f-8fa9-4f5a-8212-b8d8c423b18d}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp">
@@ -89,5 +92,10 @@
     <ClInclude Include="Common\common.h">
       <Filter>头文件\Common</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Test\test_1.v">
+      <Filter>资源文件\Test</Filter>
+    </None>
   </ItemGroup>
 </Project>

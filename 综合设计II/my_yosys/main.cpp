@@ -16,7 +16,8 @@ void printHelp() {
     std::cout << "当前为交互模式，输入 'exit' 或 'quit' 退出程序。" << std::endl;
     std::cout << std::endl;
     std::cout << "【当前可用指令格式】" << std::endl;
-    std::cout << "  <verilog_file.v> <mode>" << std::endl;
+    std::cout << "  单处理： <verilog_file.v> <mode>" << std::endl;
+	std::cout << "  批处理：source <script_file.txt>" << std::endl;
     std::cout << std::endl;
     std::cout << "  说明:" << std::endl;
     std::cout << "    <verilog_file.v>  : 需要处理的 Verilog 文件路径。" << std::endl;
@@ -25,11 +26,12 @@ void printHelp() {
     std::cout << "                         - 'yosys' : 调用后端的原版 Yosys 引擎" << std::endl;
     std::cout << std::endl;
     std::cout << "【示例输入】" << std::endl;
-    std::cout << "  my_yosys> src/adder.v mine" << std::endl;
+    std::cout << "  单处理：my_yosys> src/adder.v mine" << std::endl;
+	std::cout << "  批处理：my_yosys> source Text.txt" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
 
-void processCommand(const std::string& verilogFile, const std::string& mode) {
+void processCommand(const std::string& verilogFile, const std::string& mode, bool forceExportIl = false) {
     // 相对路径自动补全
     std::string filePath = verilogFile;
     if (filePath.find('/') == std::string::npos && filePath.find('\\') == std::string::npos) {
@@ -58,7 +60,7 @@ void processCommand(const std::string& verilogFile, const std::string& mode) {
         std::cout << "使用自定义前端进行综合: " << filePath << std::endl;
         // 调用自定义的前端进行综合
         Compiler verilogCompiler;
-        RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath);
+        RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath, forceExportIl);
         // 输出 RTLIL 设计信息
         std::cout << "综合完成，RTLIL 设计包含 " << rtlilDesign.modules.size() << " 个模块。" << std::endl;
     }
@@ -73,7 +75,7 @@ void processCommand(const std::string& verilogFile, const std::string& mode) {
     }
 }
 
-void parseAndExecuteCommand(std::string userInputLine) {
+void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false) {
     // 去除输入两端的空白字符
     size_t first = userInputLine.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return; // 空行跳过
@@ -96,9 +98,19 @@ void parseAndExecuteCommand(std::string userInputLine) {
     // 去除文件路径尾部可能留下的多余空格
     targetFile.erase(targetFile.find_last_not_of(" \t") + 1);
 
+    // 去除 mode 两端可能存在的空格
+    size_t modeFirst = executionMode.find_first_not_of(" \t");
+    if (modeFirst != std::string::npos) {
+        size_t modeLast = executionMode.find_last_not_of(" \t");
+        executionMode = executionMode.substr(modeFirst, modeLast - modeFirst + 1);
+    }
+
     // 去除双引号
     if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
         targetFile = targetFile.substr(1, targetFile.size() - 2);
+    }
+    if (executionMode.size() >= 2 && executionMode.front() == '"' && executionMode.back() == '"') {
+        executionMode = executionMode.substr(1, executionMode.size() - 2);
     }
 
     // ==== 批处理切换逻辑：如果是 source 命令 ====
@@ -119,7 +131,7 @@ void parseAndExecuteCommand(std::string userInputLine) {
             if (!scriptLine.empty() && scriptLine[0] != '#') {
                 std::cout << "\n[Script]-> " << scriptLine << std::endl;
             }
-            parseAndExecuteCommand(scriptLine); 
+            parseAndExecuteCommand(scriptLine, true);
         }
         scriptFile.close();
         std::cout << ">>> 批处理脚本执行完毕 <<<" << std::endl;
@@ -131,7 +143,7 @@ void parseAndExecuteCommand(std::string userInputLine) {
         return;
     }
 
-    processCommand(targetFile, executionMode);
+    processCommand(targetFile, executionMode, isScriptMode);
 }
 
 void runInteractiveShell() {

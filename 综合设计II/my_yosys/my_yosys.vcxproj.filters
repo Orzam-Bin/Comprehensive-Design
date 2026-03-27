@@ -49,6 +49,12 @@
     <Filter Include="资源文件\Test\compiler">
       <UniqueIdentifier>{ca68cc8a-8b90-43f2-a153-9a2ea4daf749}</UniqueIdentifier>
     </Filter>
+    <Filter Include="资源文件\Output">
+      <UniqueIdentifier>{cab28c16-3b75-4f1d-ab6a-db4153bde051}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\batch">
+      <UniqueIdentifier>{e7758a02-1837-4180-ba0d-3ae5644ef4e7}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Yosys Optimization\opt.cpp">
@@ -130,5 +136,13 @@
     <None Include="Test\lexer\test_1.v">
       <Filter>资源文件\Test\lexer</Filter>
     </None>
+    <None Include="Output\test_1.il">
+      <Filter>资源文件\Output</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="Test\batch\Test.txt">
+      <Filter>资源文件\Test\batch</Filter>
+    </Text>
   </ItemGroup>
 </Project>

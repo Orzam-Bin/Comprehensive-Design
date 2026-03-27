@@ -6,5 +6,5 @@
 
 class Compiler {
 public:
-	RTLIL::Design compile(const std::string& filePath);
+	RTLIL::Design compile(const std::string& filePath, bool forceExportIl = false);
 };

@@ -36,38 +36,57 @@ static void printDesign(const RTLIL::Design& design) {
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string& filePath) {
+RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl) {
     try {
+        const bool quietMode = forceExportIl;
+
         // Lexer 语法分析
         Lexer lexer;
         std::vector<Token> token_after_lexer = lexer.tokenize(filePath);
 
-        std::cout << "Lexer 结果: " << std::endl;
-        for (const auto& token : token_after_lexer) {
-            std::cout << "Token Type: " << token.type
-                << ", Token Value: " << token.value << std::endl;
+        if (!quietMode) {
+            std::cout << "Lexer 结果: " << std::endl;
+            for (const auto& token : token_after_lexer) {
+                std::cout << "Token Type: " << token.type
+                    << ", Token Value: " << token.value << std::endl;
+            }
         }
 
         // Parser AST构建
         Parser parser;
-        std::cout << "\n开始 Parser 解析..." << std::endl;
+        if (!quietMode) {
+            std::cout << "\n开始 Parser 解析..." << std::endl;
+        }
         ASTNode* astRoot = parser.parse(token_after_lexer);
 
-        std::cout << "\n===== Parser 解析成功，AST结构如下 =====" << std::endl;
-        printAST(astRoot);
+        if (!quietMode) {
+            std::cout << "\n===== Parser 解析成功，AST结构如下 =====" << std::endl;
+            printAST(astRoot);
+        }
 
         // AST 转 RTLIL 
         AstToRtl astToRtl;
-        std::cout << "\n开始 AST 转换为 RTLIL..." << std::endl;
+        if (!quietMode) {
+            std::cout << "\n开始 AST 转换为 RTLIL..." << std::endl;
+        }
         RTLIL::Design design = astToRtl.convert(astRoot);
 
-        std::cout << "\n===== AST 转换成功，RTLIL 结构如下 =====" << std::endl;
-        printDesign(design);
+        if (!quietMode) {
+            std::cout << "\n===== AST 转换成功，RTLIL 结构如下 =====" << std::endl;
+            printDesign(design);
+        }
+
+        bool shouldExportIl = forceExportIl;
         // 选择是否生成 IL 文件
-		std::cout << "\n是否生成 IL 文件? (y/n): ";
-		char choice;
-		std::cin >> choice;
-		if (choice == 'y' || choice == 'Y') {
+		if (!forceExportIl) {
+			std::cout << "\n是否生成 IL 文件? (y/n): ";
+			char choice;
+			std::cin >> choice;
+			if (choice == 'y' || choice == 'Y') {
+				shouldExportIl = true;
+			}
+		}
+		if (shouldExportIl) {
 			// IL文件名与输入文件同名但扩展名为 .il
 			std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
 			astToRtl.exportToIL(design, ilFilename);

@@ -144,6 +144,7 @@
     <ClInclude Include="Yosys Optimization\opt.h" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Output\test_1.il" />
     <None Include="Test\ast-to-rtl\test_1.v" />
     <None Include="Test\compiler\test_1.v" />
     <None Include="Test\lexer\test_1.v" />
@@ -152,6 +153,9 @@
     <None Include="Test\lexer\test_4.v" />
     <None Include="Test\lexer\test_5.v" />
     <None Include="Test\parser\test_1.v" />
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="Test\batch\Test.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

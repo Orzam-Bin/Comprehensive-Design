@@ -13,10 +13,22 @@
     - 输入：string (Verilog代码)
     - 输出：vector <token>
     - 要求：支持 assign；&，|，！；标识符
+    - 完善
+      - 注释处理：实现忽略 // 与 /*  */ 两种注释的代码逻辑
+      - 多字符操作符：完成多字符的解析，如逻辑与或 &&, ||，关系运算 ==, !=, <, >, <=, >=，移位运算 <<, >>
+      - 关键符号与数组支持：位拼接符 {}，返回选择符 [] 以及冒号: ，取反运算符 ~ 和事件控制符@的解析处理
+      - 关键字补充：如reg,always,initial,begin,end,if,else的解析
+      - nextToken重构一下，用switch和case的组合，不要if-else if
   - parser
     - 输入：vector <token>
     - 输出：AST
     - 要求：解析assign语句，支持表达式树
+    - 完善
+      - 多变量声明：如input a,b,c
+      - 位宽/向量声明：对[]d的处理，如 input [7:0] data 
+      - 线网类型声明：如wire <name> reg <name>的声明
+      - 运算符：^用作二元异或运算符，缺少+，-，*，==，<<
+      - 内存泄漏：new了astnode后没有释放，用智能指针管理
   - ast-to-rtl
     - 输入：AST
     - 输出：RTLIL

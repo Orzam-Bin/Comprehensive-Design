@@ -34,6 +34,21 @@
     <Filter Include="头文件\Common">
       <UniqueIdentifier>{ef938668-4d68-45fb-8a81-a4fad920cc37}</UniqueIdentifier>
     </Filter>
+    <Filter Include="资源文件\Test">
+      <UniqueIdentifier>{bc63057f-8fa9-4f5a-8212-b8d8c423b18d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\lexer">
+      <UniqueIdentifier>{0cfca623-3a7c-411c-bd6e-7df0f24242f0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\parser">
+      <UniqueIdentifier>{5f58298b-2c8b-4b45-9f1a-5750a563afff}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\ast-to-rtl">
+      <UniqueIdentifier>{200f835e-4365-493b-9120-0108ae3e3f8a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\compiler">
+      <UniqueIdentifier>{ca68cc8a-8b90-43f2-a153-9a2ea4daf749}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Yosys Optimization\opt.cpp">
@@ -89,5 +104,31 @@
     <ClInclude Include="Common\common.h">
       <Filter>头文件\Common</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Test\lexer\test_2.v">
+      <Filter>资源文件\Test\lexer</Filter>
+    </None>
+    <None Include="Test\lexer\test_3.v">
+      <Filter>资源文件\Test\lexer</Filter>
+    </None>
+    <None Include="Test\lexer\test_4.v">
+      <Filter>资源文件\Test\lexer</Filter>
+    </None>
+    <None Include="Test\lexer\test_5.v">
+      <Filter>资源文件\Test\lexer</Filter>
+    </None>
+    <None Include="Test\ast-to-rtl\test_1.v">
+      <Filter>资源文件\Test\ast-to-rtl</Filter>
+    </None>
+    <None Include="Test\compiler\test_1.v">
+      <Filter>资源文件\Test\compiler</Filter>
+    </None>
+    <None Include="Test\parser\test_1.v">
+      <Filter>资源文件\Test\parser</Filter>
+    </None>
+    <None Include="Test\lexer\test_1.v">
+      <Filter>资源文件\Test\lexer</Filter>
+    </None>
   </ItemGroup>
 </Project>

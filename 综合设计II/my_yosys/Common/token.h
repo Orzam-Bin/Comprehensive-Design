@@ -7,6 +7,7 @@ enum TokenType {
     TOKEN_ASSIGN,
     TOKEN_INPUT,
     TOKEN_OUTPUT,
+    TOKEN_ENDMODULE,
 
     // ²Ù×÷·û
     TOKEN_EQ,       // =
@@ -20,6 +21,7 @@ enum TokenType {
     TOKEN_NUMBER,      // VerilogÊý×Ö£¨1'b0¡¢32'hFFµÈ£©
 
     // ·ûºÅ
+    TOKEN_COMMA,       // ,
     TOKEN_SEMICOLON,   // ;
     TOKEN_LPAREN,      // (
     TOKEN_RPAREN,      // )

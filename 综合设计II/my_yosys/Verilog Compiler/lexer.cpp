@@ -165,6 +165,10 @@ Token Lexer::nextToken() {
         pos_++;
         return Token{ TOKEN_SEMICOLON, ";" };
     }
+    else if (curr_char == ',') {
+        pos_++;
+        return Token{ TOKEN_COMMA, "," };
+    }
     else if (curr_char == '(') {
         pos_++;
         return Token{ TOKEN_LPAREN, "(" };
@@ -191,6 +195,9 @@ Token Lexer::nextToken() {
         if (ident_lower == "module") {
             return Token{ TOKEN_MODULE, ident_str };
         }
+        else if (ident_lower == "endmodule") {
+            return Token{ TOKEN_ENDMODULE, ident_str };
+		}
         else if (ident_lower == "assign") {
             return Token{ TOKEN_ASSIGN, ident_str };
         }

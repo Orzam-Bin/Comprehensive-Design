@@ -7,6 +7,7 @@ enum TokenType {
     TOKEN_ASSIGN,
     TOKEN_INPUT,
     TOKEN_OUTPUT,
+    TOKEN_ENDMODULE,
 
     // ²Ù×÷·û
     TOKEN_EQ,       // =

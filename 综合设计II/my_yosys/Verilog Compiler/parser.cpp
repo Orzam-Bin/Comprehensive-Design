@@ -69,11 +69,20 @@ ASTNode* Parser::parseModule() {
         }
     }
 
+    if (check(TOKEN_SEMICOLON)) {
+        advance();
+    }
+
     // 解析模块内部声明
     ASTNode* moduleNode = createNode("module", moduleName.value);
 
     while (!check(TOKEN_EOF)) {
-        if (check(TOKEN_INPUT)) {
+        if (check(TOKEN_ENDMODULE)) {
+            advance(); 
+            break;     
+        }
+
+        else if (check(TOKEN_INPUT)) {
             // 解析input声明
             advance();
             Token portName = expect(TOKEN_IDENTIFIER, "期望端口名");

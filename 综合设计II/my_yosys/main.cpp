@@ -36,7 +36,7 @@ void processCommand(const std::string& verilogFile, const std::string& mode) {
         filePath = "./" + filePath;
     }
 
-	// 检查文件扩展名
+    // 检查文件扩展名
     auto endsWith = [](const std::string& str, const std::string& suffix) {
         return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
         };
@@ -59,18 +59,79 @@ void processCommand(const std::string& verilogFile, const std::string& mode) {
         // 调用自定义的前端进行综合
         Compiler verilogCompiler;
         RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath);
-		// 输出 RTLIL 设计信息
-		std::cout << "综合完成，RTLIL 设计包含 " << rtlilDesign.modules.size() << " 个模块。" << std::endl;
+        // 输出 RTLIL 设计信息
+        std::cout << "综合完成，RTLIL 设计包含 " << rtlilDesign.modules.size() << " 个模块。" << std::endl;
     }
     else if (mode == "yosys") {
         std::cout << "使用原版 Yosys 进行综合: " << filePath << std::endl;
-        // 调用原版 Yosys 进行综合
-        std::string commandToRun = "yosys -p \"synth; write_verilog output.v\" " + filePath;
+        // 给 filePath 加上双引号，防止命令行遇到带空格的路径时截断命令
+        std::string commandToRun = "yosys -p \"synth; write_verilog output.v\" \"" + filePath + "\"";
         system(commandToRun.c_str());
     }
     else {
         std::cerr << "错误：无效的工作模式: " << mode << std::endl;
     }
+}
+
+void parseAndExecuteCommand(std::string userInputLine) {
+    // 去除输入两端的空白字符
+    size_t first = userInputLine.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return; // 空行跳过
+    size_t last = userInputLine.find_last_not_of(" \t\r\n");
+    userInputLine = userInputLine.substr(first, last - first + 1);
+
+    // 忽略注释行
+    if (userInputLine.empty() || userInputLine[0] == '#') return;
+
+    // 从后往前找第一个空格
+    size_t lastSpacePos = userInputLine.find_last_of(" \t");
+    if (lastSpacePos == std::string::npos) {
+        std::cout << "错误：输入格式不完整，请提供 <文件路径> <模式>。" << std::endl;
+        return;
+    }
+
+    std::string executionMode = userInputLine.substr(lastSpacePos + 1);
+    std::string targetFile = userInputLine.substr(0, lastSpacePos);
+
+    // 去除文件路径尾部可能留下的多余空格
+    targetFile.erase(targetFile.find_last_not_of(" \t") + 1);
+
+    // 去除双引号
+    if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
+        targetFile = targetFile.substr(1, targetFile.size() - 2);
+    }
+
+    // ==== 批处理切换逻辑：如果是 source 命令 ====
+    if (targetFile == "source" || targetFile == "run") {
+        std::cout << ">>> 开始执行批处理脚本: " << executionMode << " <<<" << std::endl;
+        std::ifstream scriptFile(executionMode);
+        if (!scriptFile.is_open()) {
+            std::cerr << "错误: 无法打开脚本文件: " << executionMode << std::endl;
+            return;
+        }
+
+        std::string scriptLine;
+        while (std::getline(scriptFile, scriptLine)) {
+            // 如果遇到退出命令立即停止
+            if (scriptLine == "exit" || scriptLine == "quit") break;
+
+            // 执行脚本中的每一行
+            if (!scriptLine.empty() && scriptLine[0] != '#') {
+                std::cout << "\n[Script]-> " << scriptLine << std::endl;
+            }
+            parseAndExecuteCommand(scriptLine); // 递归或复用解析
+        }
+        scriptFile.close();
+        std::cout << ">>> 批处理脚本执行完毕 <<<" << std::endl;
+        return;
+    }
+
+    if (targetFile.empty() || executionMode.empty()) {
+        std::cout << "错误：输入格式不完整，请提供 <文件路径> <模式>。" << std::endl;
+        return;
+    }
+
+    processCommand(targetFile, executionMode);
 }
 
 void runInteractiveShell() {
@@ -80,19 +141,18 @@ void runInteractiveShell() {
     while (true) {
         std::cout << "my_yosys> ";
         if (!std::getline(std::cin, userInputLine)) break;
-        if (userInputLine == "exit" || userInputLine == "quit") break;
-        if (userInputLine.empty()) continue;
 
-        std::stringstream stringStream(userInputLine);
-        std::string targetFile, executionMode;
-        stringStream >> targetFile >> executionMode;
-
-        if (targetFile.empty() || executionMode.empty()) {
-            std::cout << "错误：输入格式不完整，请提供 <文件路径> <模式>。" << std::endl;
-            continue;
+        // 检查退出指令
+        std::string checkStr = userInputLine;
+        size_t f = checkStr.find_first_not_of(" \t");
+        if (f != std::string::npos) {
+            checkStr = checkStr.substr(f);
+            if (checkStr.rfind("exit", 0) == 0 || checkStr.rfind("quit", 0) == 0) {
+                break;
+            }
         }
 
-        processCommand(targetFile, executionMode);
+        parseAndExecuteCommand(userInputLine);
     }
 }
 

@@ -18,30 +18,57 @@ static void printAST(ASTNode* node, int depth = 0) {
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string& filePath) {
-	Lexer lexer;
-	std::vector<Token> token_after_lexer;
-	token_after_lexer = lexer.tokenize(filePath);
+static void printDesign(const RTLIL::Design& design) {
+    std::cout << "Design contains " << design.modules.size() << " module(s)." << std::endl;
+    for (const auto& module : design.modules) {
+        std::cout << "Module: " << module.name << std::endl;
+        std::cout << "  Wires: " << module.wires.size() << std::endl;
+        for (const auto& wire : module.wires) {
+            std::cout << "    Wire: " << wire.name << std::endl;
+        }
+        std::cout << "  Cells: " << module.cells.size() << std::endl;
+        for (const auto& cell : module.cells) {
+            std::cout << "    Cell Type: " << cell.type << std::endl;
+            for (const auto& conn : cell.connections) {
+                std::cout << "      Connection: " << conn.first << " -> " << conn.second << std::endl;
+            }
+        }
+    }
+}
 
-	// 打印lexer结束后的结果
-	std::cout << "Lexer 结果: " << std::endl;
-	for (const auto& token : token_after_lexer) {
-		std::cout<< "Token Type: " << token.type
-			<< ", Token Value: " << token.value
-			<< std::endl;
-	}
-	// 打印lexer结束后的结果
+RTLIL::Design Compiler::compile(const std::string& filePath) {
     try {
+        // Lexer 语法分析
+        Lexer lexer;
+        std::vector<Token> token_after_lexer = lexer.tokenize(filePath);
+
+        std::cout << "Lexer 结果: " << std::endl;
+        for (const auto& token : token_after_lexer) {
+            std::cout << "Token Type: " << token.type
+                << ", Token Value: " << token.value << std::endl;
+        }
+
+        // Parser AST构建
         Parser parser;
         std::cout << "\n开始 Parser 解析..." << std::endl;
         ASTNode* astRoot = parser.parse(token_after_lexer);
 
         std::cout << "\n===== Parser 解析成功，AST结构如下 =====" << std::endl;
         printAST(astRoot);
+
+        // AST 转 RTLIL 
+        AstToRtl astToRtl;
+        std::cout << "\n开始 AST 转换为 RTLIL..." << std::endl;
+        RTLIL::Design design = astToRtl.convert(astRoot);
+
+        std::cout << "\n===== AST 转换成功，RTLIL 结构如下 =====" << std::endl;
+        printDesign(design);
+
+        return design;
     }
     catch (const std::exception& e) {
-        std::cerr << "\nParser 解析失败: " << e.what() << std::endl;
+        std::cerr << "\n编译过程中发生错误: " << e.what() << std::endl;
+        return RTLIL::Design();
     }
-
 	return RTLIL::Design();
 }

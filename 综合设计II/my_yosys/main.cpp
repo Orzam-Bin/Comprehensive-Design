@@ -119,7 +119,7 @@ void parseAndExecuteCommand(std::string userInputLine) {
             if (!scriptLine.empty() && scriptLine[0] != '#') {
                 std::cout << "\n[Script]-> " << scriptLine << std::endl;
             }
-            parseAndExecuteCommand(scriptLine); // 递归或复用解析
+            parseAndExecuteCommand(scriptLine); 
         }
         scriptFile.close();
         std::cout << ">>> 批处理脚本执行完毕 <<<" << std::endl;

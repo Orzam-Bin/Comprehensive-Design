@@ -33,6 +33,10 @@
     - 输入：AST
     - 输出：RTLIL
     - 要求：支持多输入
+    - 完善
+      - 基础逻辑门：补充加减乘除，异或，比较运算等逻辑门
+      - 支持多位宽：如assign y = a[3:0] & b[3:0]的处理
+      - buildExpr中不支持操作符要用catch捕获，直接抛出std::runtime_error("Unsupported operator!");
   - compiler
     - 要求：集合前三个小模块，暴露接口，支持文件路径带有空格
 - 电路网表图的绘制（dot语言实现）

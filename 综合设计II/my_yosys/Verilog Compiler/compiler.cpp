@@ -63,7 +63,15 @@ RTLIL::Design Compiler::compile(const std::string& filePath) {
 
         std::cout << "\n===== AST 转换成功，RTLIL 结构如下 =====" << std::endl;
         printDesign(design);
-
+        // 选择是否生成 IL 文件
+		std::cout << "\n是否生成 IL 文件? (y/n): ";
+		char choice;
+		std::cin >> choice;
+		if (choice == 'y' || choice == 'Y') {
+			// IL文件名与输入文件同名但扩展名为 .il
+			std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
+			astToRtl.exportToIL(design, ilFilename);
+		}
         return design;
     }
     catch (const std::exception& e) {

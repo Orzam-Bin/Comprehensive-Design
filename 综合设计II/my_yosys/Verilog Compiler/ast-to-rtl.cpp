@@ -1,5 +1,5 @@
 #include "ast-to-rtl.h"
-#include <sstream>
+
 
 RTLIL::Design AstToRtl::convert(ASTNode* root) {
     RTLIL::Design design;
@@ -27,6 +27,63 @@ RTLIL::Design AstToRtl::convert(ASTNode* root) {
         }
     }
     return design;
+}
+
+void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filename) {
+    const std::string outputDir = "Output";
+
+    // 确保 output 目录存在
+    if (_mkdir(outputDir.c_str()) != 0 && errno != EEXIST) {
+        std::cerr << "导出失败: 无法创建输出目录 " << outputDir << std::endl;
+        return;
+    }
+
+    // 仅保留文件名（去路径、去扩展名），统一输出到 output/*.il
+    std::string baseName = filename;
+    size_t slashPos = baseName.find_last_of("/\\");
+    if (slashPos != std::string::npos) {
+        baseName = baseName.substr(slashPos + 1);
+    }
+    size_t dotPos = baseName.find_last_of('.');
+    if (dotPos != std::string::npos) {
+        baseName = baseName.substr(0, dotPos);
+    }
+
+    std::string outputPath = outputDir + "/" + baseName + ".il";
+
+    std::ofstream file(outputPath);
+    if (!file.is_open()) {
+        std::cerr << "导出失败: 无法创建文件 " << outputPath << std::endl;
+        return;
+    }
+
+    file << "autoidx 1\n";
+
+    for (const auto& mod : design.modules) {
+        file << "module \\" << mod.name << "\n";
+
+        for (const auto& wire : mod.wires) {
+            file << "  wire \\" << wire.name << "\n";
+        }
+
+        int cellCounter = 0;
+        for (const auto& cell : mod.cells) {
+            // "assign" 在原版 Yosys 中的标准表示为 "$_BUF_" (Buffer)
+            std::string type = (cell.type == "assign") ? "$_BUF_" : ("$" + cell.type);
+
+            file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
+            for (const auto& conn : cell.connections) {
+                // 将左右值别名映射回标准的 A B Y 端口
+                std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
+                file << "    connect " << port << " " << formatSig(conn.second) << "\n";
+            }
+            file << "  end\n";
+        }
+        file << "end\n";
+    }
+
+    file.close();
+    std::cout << "-> 成功生成 Yosys 兼容网表: " << outputPath << std::endl;
 }
 
 std::string AstToRtl::genTemp() {
@@ -158,4 +215,21 @@ void AstToRtl::processAssignments(ASTNode* root, RTLIL::Module& module) {
             processAssign(child, module);
         }
     }
+}
+
+bool AstToRtl::isPureNumber(const std::string& str) {
+    if (str.empty()) return false;
+    for (char c : str) {
+        if (!std::isdigit(c)) return false;
+    }
+    return true;
+}
+
+std::string AstToRtl::formatSig(const std::string& sig) {
+    if (isPureNumber(sig)) {
+        if (sig == "0") return "1'0";
+        if (sig == "1") return "1'1";
+        return "32'" + sig; // 多位宽数字降级处理
+    }
+    return "\\" + sig;
 }

@@ -51,64 +51,66 @@ ASTNode* Parser::parse(const std::vector<Token>& tokens) {
 }
 
 ASTNode* Parser::parseModule() {
-    // 期望 module 关键字
-    expect(TOKEN_MODULE, "期望 'module' 关键字");
+    expect(TOKEN_MODULE, "Expected 'module' keyword");
+    Token moduleName = expect(TOKEN_IDENTIFIER, "Expected module name");
 
-    // 解析模块名
-    Token moduleName = expect(TOKEN_IDENTIFIER, "期望模块名");
+    // 提前创建模块根节点，以便挂载后续解析出的端口和内部声明
+    ASTNode* moduleNode = createNode("module", moduleName.value);
 
-    // 解析端口列表 (可选，简化处理，先跳过)
+    // 解析端口列表并挂载到模块节点
     if (check(TOKEN_LPAREN)) {
-        advance();
-        // 跳过端口列表（简化处理）
+        advance(); // 消耗 '('
+        ASTNode* portListNode = createNode("port_list", "");
+
         while (!check(TOKEN_RPAREN) && !check(TOKEN_EOF)) {
-            advance();
+            if (check(TOKEN_IDENTIFIER)) {
+                Token portName = currentToken();
+                advance();
+                portListNode->children.push_back(createNode("port", portName.value));
+            }
+            else if (check(TOKEN_COMMA)) {
+                advance(); // 跳过逗号
+            }
+            else {
+                throw std::runtime_error("Parser Error: Unexpected token in port list: " + currentToken().value);
+            }
         }
+
         if (check(TOKEN_RPAREN)) {
-            advance();
+            advance(); // 消耗 ')'
         }
+
+        moduleNode->children.push_back(portListNode);
     }
 
+    // 消耗模块定义末尾的分号
     if (check(TOKEN_SEMICOLON)) {
         advance();
     }
 
-    // 解析模块内部声明
-    ASTNode* moduleNode = createNode("module", moduleName.value);
-
+    // 循环解析模块内部声明，直到遇到 endmodule
     while (!check(TOKEN_EOF)) {
         if (check(TOKEN_ENDMODULE)) {
-            advance(); 
-            break;     
-        }
-
-        else if (check(TOKEN_INPUT)) {
-            // 解析input声明
             advance();
-            Token portName = expect(TOKEN_IDENTIFIER, "期望端口名");
-            expect(TOKEN_SEMICOLON, "期望 ';' 结束input声明");
-
-            ASTNode* inputNode = createNode("input", portName.value);
-            moduleNode->children.push_back(inputNode);
+            break;
+        }
+        else if (check(TOKEN_INPUT)) {
+            advance();
+            Token portName = expect(TOKEN_IDENTIFIER, "Expected input port name");
+            expect(TOKEN_SEMICOLON, "Expected ';'");
+            moduleNode->children.push_back(createNode("input", portName.value));
         }
         else if (check(TOKEN_OUTPUT)) {
-            // 解析output声明
             advance();
-            Token portName = expect(TOKEN_IDENTIFIER, "期望端口名");
-            expect(TOKEN_SEMICOLON, "期望 ';' 结束output声明");
-
-            ASTNode* outputNode = createNode("output", portName.value);
-            moduleNode->children.push_back(outputNode);
+            Token portName = expect(TOKEN_IDENTIFIER, "Expected output port name");
+            expect(TOKEN_SEMICOLON, "Expected ';'");
+            moduleNode->children.push_back(createNode("output", portName.value));
         }
         else if (check(TOKEN_ASSIGN)) {
-            // 解析assign语句
-            ASTNode* assignNode = parseAssignStatement();
-            moduleNode->children.push_back(assignNode);
+            moduleNode->children.push_back(parseAssignStatement());
         }
         else {
-            // 未知token，跳过或报错
-            throw std::runtime_error("Parser Error: 模块内遇到未知token: " +
-                currentToken().value);
+            throw std::runtime_error("Parser Error: Unexpected token in module body: " + currentToken().value);
         }
     }
 
@@ -196,7 +198,7 @@ ASTNode* Parser::parseUnaryExpression() {
         return notNode;
     }
 
-    // 处理一元操作符 ^ (XOR也可以作为一元，但通常作为二元，这里简化处理)
+    // 处理一元操作符 ^ 
     if (check(TOKEN_XOR)) {
         Token op = currentToken();
         advance();

@@ -23,6 +23,12 @@
     - 输入：vector <token>
     - 输出：AST
     - 要求：解析assign语句，支持表达式树
+    - 完善
+      - 多变量声明：如input a,b,c
+      - 位宽/向量声明：对[]d的处理，如 input [7:0] data 
+      - 线网类型声明：如wire <name> reg <name>的声明
+      - 运算符：^用作二元异或运算符，缺少+，-，*，==，<<
+      - 内存泄漏：new了astnode后没有释放，用智能指针管理
   - ast-to-rtl
     - 输入：AST
     - 输出：RTLIL

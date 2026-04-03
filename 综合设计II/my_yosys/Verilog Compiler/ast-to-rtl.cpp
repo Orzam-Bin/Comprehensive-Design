@@ -1,28 +1,27 @@
 #include "ast-to-rtl.h"
 
-
-RTLIL::Design AstToRtl::convert(ASTNode* root) {
+RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root) {
     RTLIL::Design design;
     if (!root) return design;
 
-    // ´¦Àí¶à¸öÄ£¿é£ºÈç¹û¸ù½ÚµãÊÇ module£¬Ö±½Ó´¦Àí£»·ñÔò±éÀú×Ó½Úµã
+    // å¤„ç†å¤šä¸ªæ¨¡å—ï¼šå¦‚æœæ ¹èŠ‚ç‚¹æ˜¯ moduleï¼Œç›´æ¥å¤„ç†ï¼›å¦åˆ™éå†å­èŠ‚ç‚¹
     if (root->type == "module") {
-        processModule(root, design);
+        processModule(root.get(), design);
     }
     else {
-        // ¼ÙÉèËùÓĞ×Ó½Úµã¶¼ÊÇÄ£¿éÉùÃ÷»ò¸³Öµ£¨ÒşÊ½Ä£¿é£©
+        // å‡è®¾æ‰€æœ‰å­èŠ‚ç‚¹éƒ½æ˜¯æ¨¡å—å£°æ˜æˆ–èµ‹å€¼ï¼ˆéšå¼æ¨¡å—ï¼‰
         bool hasModule = false;
-        for (ASTNode* child : root->children) {
+        for (const auto& child : root->children) {
             if (child->type == "module") {
-                processModule(child, design);
+                processModule(child.get(), design);
                 hasModule = true;
             }
         }
-        // Èç¹ûÃ»ÓĞÄ£¿é½Úµã£¬Ôò½«Õû¸ö AST ÊÓÎªÒ»¸öÄäÃûÄ£¿é
+        // å¦‚æœæ²¡æœ‰æ¨¡å—èŠ‚ç‚¹ï¼Œåˆ™å°†æ•´ä¸ª AST è§†ä¸ºä¸€ä¸ªåŒ¿åæ¨¡å—
         if (!hasModule) {
             RTLIL::Module module;
             module.name = "top";
-            processAssignments(root, module);
+            processAssignments(root.get(), module);
             design.modules.push_back(module);
         }
     }
@@ -32,13 +31,13 @@ RTLIL::Design AstToRtl::convert(ASTNode* root) {
 void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filename) {
     const std::string outputDir = "Output";
 
-    // È·±£ output Ä¿Â¼´æÔÚ
+    // ç¡®ä¿ output ç›®å½•å­˜åœ¨
     if (_mkdir(outputDir.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "µ¼³öÊ§°Ü: ÎŞ·¨´´½¨Êä³öÄ¿Â¼ " << outputDir << std::endl;
+        std::cerr << "å¯¼å‡ºå¤±è´¥: æ— æ³•åˆ›å»ºè¾“å‡ºç›®å½• " << outputDir << std::endl;
         return;
     }
 
-    // ½ö±£ÁôÎÄ¼şÃû£¨È¥Â·¾¶¡¢È¥À©Õ¹Ãû£©£¬Í³Ò»Êä³öµ½ output/*.il
+    // ä»…ä¿ç•™æ–‡ä»¶åï¼ˆå»è·¯å¾„ã€å»æ‰©å±•åï¼‰ï¼Œç»Ÿä¸€è¾“å‡ºåˆ° output/*.il
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos) {
@@ -53,7 +52,7 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
 
     std::ofstream file(outputPath);
     if (!file.is_open()) {
-        std::cerr << "µ¼³öÊ§°Ü: ÎŞ·¨´´½¨ÎÄ¼ş " << outputPath << std::endl;
+        std::cerr << "å¯¼å‡ºå¤±è´¥: æ— æ³•åˆ›å»ºæ–‡ä»¶ " << outputPath << std::endl;
         return;
     }
 
@@ -68,12 +67,12 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
 
         int cellCounter = 0;
         for (const auto& cell : mod.cells) {
-            // "assign" ÔÚÔ­°æ Yosys ÖĞµÄ±ê×¼±íÊ¾Îª "$_BUF_" (Buffer)
+            // "assign" åœ¨åŸç‰ˆ Yosys ä¸­çš„æ ‡å‡†è¡¨ç¤ºä¸º "$_BUF_" (Buffer)
             std::string type = (cell.type == "assign") ? "$_BUF_" : ("$" + cell.type);
 
             file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
             for (const auto& conn : cell.connections) {
-                // ½«×óÓÒÖµ±ğÃûÓ³Éä»Ø±ê×¼µÄ A B Y ¶Ë¿Ú
+                // å°†å·¦å³å€¼åˆ«åæ˜ å°„å›æ ‡å‡†çš„ A B Y ç«¯å£
                 std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
                 file << "    connect " << port << " " << formatSig(conn.second) << "\n";
             }
@@ -83,7 +82,7 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
     }
 
     file.close();
-    std::cout << "-> ³É¹¦Éú³É Yosys ¼æÈİÍø±í: " << outputPath << std::endl;
+    std::cout << "-> æˆåŠŸç”Ÿæˆ Yosys å…¼å®¹ç½‘è¡¨: " << outputPath << std::endl;
 }
 
 std::string AstToRtl::genTemp() {
@@ -99,22 +98,22 @@ void AstToRtl::addWire(RTLIL::Module& module, const std::string& name) {
 
 std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
     if (node->type == "var") {
-        // ±äÁ¿½Úµã£ºÈ·±£±äÁ¿ÒÑÌí¼Óµ½ wires
+        // å˜é‡èŠ‚ç‚¹ï¼šç¡®ä¿å˜é‡å·²æ·»åŠ åˆ° wires
         addWire(module, node->value);
         return node->value;
     }
     else if (node->type == "number") {
-        return node->value; // Ö±½Ó·µ»ØÊı×Ö×Ö·û´®
+        return node->value; // ç›´æ¥è¿”å›æ•°å­—å­—ç¬¦ä¸²
     }
     else if (node->type == "op") {
-        // ²Ù×÷·û½Úµã
+        // æ“ä½œç¬¦èŠ‚ç‚¹
         std::string op = node->value;
         std::vector<std::string> operands;
-        for (ASTNode* child : node->children) {
-            operands.push_back(buildExpr(child, module));
+        for (const auto& child : node->children) {
+            operands.push_back(buildExpr(child.get(), module));
         }
 
-        // ¸ù¾İ²Ù×÷·û´´½¨ Cell
+        // æ ¹æ®æ“ä½œç¬¦åˆ›å»º Cell
         RTLIL::Cell cell;
         if (op == "&") {
             cell.type = "and";
@@ -137,11 +136,11 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
             }
         }
         else {
-            // ÆäËû²Ù×÷·ûÔİ²»Ö§³Ö
+            // å…¶ä»–æ“ä½œç¬¦æš‚ä¸æ”¯æŒ
             return "";
         }
 
-        // Éú³ÉÁÙÊ±Êä³öĞÅºÅ
+        // ç”Ÿæˆä¸´æ—¶è¾“å‡ºä¿¡å·
         std::string outSig = genTemp();
         cell.connections["Y"] = outSig;
         module.cells.push_back(cell);
@@ -157,20 +156,20 @@ void AstToRtl::processModule(ASTNode* moduleNode, RTLIL::Design& design) {
     RTLIL::Module module;
     module.name = moduleNode->value.empty() ? "anonymous" : moduleNode->value;
 
-    // ÖØÖÃÁÙÊ±¼ÆÊıÆ÷¼° wire ¼¯ºÏ£¨Ã¿¸öÄ£¿é¶ÀÁ¢£©
+    // é‡ç½®ä¸´æ—¶è®¡æ•°å™¨åŠ wire é›†åˆï¼ˆæ¯ä¸ªæ¨¡å—ç‹¬ç«‹ï¼‰
     tempCounter = 0;
     wireSet.clear();
 
-    // ÏÈÊÕ¼¯ËùÓĞ±äÁ¿£¨var ½Úµã£©
+    // å…ˆæ”¶é›†æ‰€æœ‰å˜é‡ï¼ˆvar èŠ‚ç‚¹ï¼‰
     collectVars(moduleNode, module);
 
-    // ´¦ÀíÄ£¿éÄÚµÄ×Ó½Úµã£¨Èç input¡¢output¡¢assign£©
-    for (ASTNode* child : moduleNode->children) {
+    // å¤„ç†æ¨¡å—å†…çš„å­èŠ‚ç‚¹ï¼ˆå¦‚ inputã€outputã€assignï¼‰
+    for (const auto& child : moduleNode->children) {
         if (child->type == "input" || child->type == "output") {
-            // ¶Ë¿ÚÉùÃ÷£º½«¶Ë¿Ú×÷Îª wire ´¦Àí£¨ÒÑÔÚ collectVars ÖĞ´¦Àí£©
+            // ç«¯å£å£°æ˜ï¼šå°†ç«¯å£ä½œä¸º wire å¤„ç†ï¼ˆå·²åœ¨ collectVars ä¸­å¤„ç†ï¼‰
         }
         else if (child->type == "assign") {
-            processAssign(child, module);
+            processAssign(child.get(), module);
         }
     }
 
@@ -182,20 +181,20 @@ void AstToRtl::collectVars(ASTNode* node, RTLIL::Module& module) {
     if (node->type == "var") {
         addWire(module, node->value);
     }
-    for (ASTNode* child : node->children) {
-        collectVars(child, module);
+    for (const auto& child : node->children) {
+        collectVars(child.get(), module);
     }
 }
 
 void AstToRtl::processAssign(ASTNode* assignNode, RTLIL::Module& module) {
     if (!assignNode || assignNode->type != "assign" || assignNode->children.empty()) return;
 
-    // ´Ó value ÖĞÌáÈ¡µÈºÅ×ó±ßµÄÄ¿±ê±äÁ¿
+    // ä» value ä¸­æå–ç­‰å·å·¦è¾¹çš„ç›®æ ‡å˜é‡
     std::string lhsName = assignNode->value;
     addWire(module, lhsName);
 
-    // ÓÒÖµ±í´ïÊ½ÊÇµÚÒ»¸ö×Ó½Úµã
-    ASTNode* rhs = assignNode->children[0];
+    // å³å€¼è¡¨è¾¾å¼æ˜¯ç¬¬ä¸€ä¸ªå­èŠ‚ç‚¹
+    ASTNode* rhs = assignNode->children[0].get();
     std::string rhsSignal = buildExpr(rhs, module);
     if (rhsSignal.empty()) return;
 
@@ -210,9 +209,9 @@ void AstToRtl::processAssignments(ASTNode* root, RTLIL::Module& module) {
     tempCounter = 0;
     wireSet.clear();
     collectVars(root, module);
-    for (ASTNode* child : root->children) {
+    for (const auto& child : root->children) {
         if (child->type == "assign") {
-            processAssign(child, module);
+            processAssign(child.get(), module);
         }
     }
 }
@@ -229,7 +228,7 @@ std::string AstToRtl::formatSig(const std::string& sig) {
     if (isPureNumber(sig)) {
         if (sig == "0") return "1'0";
         if (sig == "1") return "1'1";
-        return "32'" + sig; // ¶àÎ»¿íÊı×Ö½µ¼¶´¦Àí
+        return "32'" + sig; // å¤šä½å®½æ•°å­—é™çº§å¤„ç†
     }
     return "\\" + sig;
 }

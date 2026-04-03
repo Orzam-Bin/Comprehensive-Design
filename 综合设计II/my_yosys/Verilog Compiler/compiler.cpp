@@ -3,18 +3,12 @@
 
 static void printAST(ASTNode* node, int depth = 0) {
     if (!node) return;
-
-    // Ëõ½øÏÔÊ¾²ã¼¶
     for (int i = 0; i < depth; ++i) {
         std::cout << "  ";
     }
-
-    // ´òÓ¡µ±Ç°½Úµã
     std::cout << "- [" << node->type << "] " << node->value << std::endl;
-
-    // µÝ¹é´òÓ¡×Ó½Úµã
-    for (ASTNode* child : node->children) {
-        printAST(child, depth + 1);
+    for (const auto& child : node->children) {
+        printAST(child.get(), depth + 1);
     }
 }
 
@@ -40,62 +34,56 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl)
     try {
         const bool quietMode = forceExportIl;
 
-        // Lexer Óï·¨·ÖÎö
         Lexer lexer;
         std::vector<Token> token_after_lexer = lexer.tokenize(filePath);
 
         if (!quietMode) {
-            std::cout << "Lexer ½á¹û: " << std::endl;
+            std::cout << "Lexer ç»“æžœ: " << std::endl;
             for (const auto& token : token_after_lexer) {
                 std::cout << "Token Type: " << token.type
                     << ", Token Value: " << token.value << std::endl;
             }
         }
 
-        // Parser AST¹¹½¨
         Parser parser;
         if (!quietMode) {
-            std::cout << "\n¿ªÊ¼ Parser ½âÎö..." << std::endl;
+            std::cout << "\nå¼€å§‹ Parser è§£æž..." << std::endl;
         }
-        ASTNode* astRoot = parser.parse(token_after_lexer);
+        auto astRoot = parser.parse(token_after_lexer);  // çŽ°åœ¨æ˜¯ unique_ptr
 
         if (!quietMode) {
-            std::cout << "\n===== Parser ½âÎö³É¹¦£¬AST½á¹¹ÈçÏÂ =====" << std::endl;
-            printAST(astRoot);
+            std::cout << "\n===== Parser è§£æžæˆåŠŸï¼ŒASTç»“æž„å¦‚ä¸‹ =====" << std::endl;
+            printAST(astRoot.get());
         }
 
-        // AST ×ª RTLIL 
         AstToRtl astToRtl;
         if (!quietMode) {
-            std::cout << "\n¿ªÊ¼ AST ×ª»»Îª RTLIL..." << std::endl;
+            std::cout << "\nå¼€å§‹ AST è½¬æ¢ä¸º RTLIL..." << std::endl;
         }
-        RTLIL::Design design = astToRtl.convert(astRoot);
+        RTLIL::Design design = astToRtl.convert(std::move(astRoot));  // è½¬ç§»æ‰€æœ‰æƒ
 
         if (!quietMode) {
-            std::cout << "\n===== AST ×ª»»³É¹¦£¬RTLIL ½á¹¹ÈçÏÂ =====" << std::endl;
+            std::cout << "\n===== AST è½¬æ¢æˆåŠŸï¼ŒRTLIL ç»“æž„å¦‚ä¸‹ =====" << std::endl;
             printDesign(design);
         }
 
         bool shouldExportIl = forceExportIl;
-        // Ñ¡ÔñÊÇ·ñÉú³É IL ÎÄ¼þ
-		if (!forceExportIl) {
-			std::cout << "\nÊÇ·ñÉú³É IL ÎÄ¼þ? (y/n): ";
-			char choice;
-			std::cin >> choice;
-			if (choice == 'y' || choice == 'Y') {
-				shouldExportIl = true;
-			}
-		}
-		if (shouldExportIl) {
-			// ILÎÄ¼þÃûÓëÊäÈëÎÄ¼þÍ¬Ãûµ«À©Õ¹ÃûÎª .il
-			std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
-			astToRtl.exportToIL(design, ilFilename);
-		}
+        if (!forceExportIl) {
+            std::cout << "\næ˜¯å¦ç”Ÿæˆ IL æ–‡ä»¶? (y/n): ";
+            char choice;
+            std::cin >> choice;
+            if (choice == 'y' || choice == 'Y') {
+                shouldExportIl = true;
+            }
+        }
+        if (shouldExportIl) {
+            std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
+            astToRtl.exportToIL(design, ilFilename);
+        }
         return design;
     }
     catch (const std::exception& e) {
-        std::cerr << "\n±àÒë¹ý³ÌÖÐ·¢Éú´íÎó: " << e.what() << std::endl;
+        std::cerr << "\nç¼–è¯‘è¿‡ç¨‹ä¸­å‘ç”Ÿé”™è¯¯: " << e.what() << std::endl;
         return RTLIL::Design();
     }
-	return RTLIL::Design();
 }

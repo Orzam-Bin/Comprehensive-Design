@@ -10,51 +10,36 @@ private:
     std::vector<Token> tokens_;
     size_t pos_;
 
-    // »ñÈ¡µ±Ç°token
     Token currentToken() const;
-
-    // Ç°½øµ½ÏÂÒ»¸ötoken
     void advance();
-
-    // ¼ì²éµ±Ç°tokenÀàĞÍ
     bool check(TokenType type) const;
-
-    // Æ¥Åäµ±Ç°token²¢Ç°½ø£¬Èç¹û²»Æ¥ÅäÔòÅ×³öÒì³£
     Token expect(TokenType type, const std::string& errorMsg);
 
-    // ½âÎöÄ£¿éÉùÃ÷
-    ASTNode* parseModule();
+    // ä¿®æ”¹è¿”å›ç±»å‹ä¸º unique_ptr
+    std::unique_ptr<ASTNode> parseModule();
+    std::vector<std::unique_ptr<ASTNode>> parsePortList(TokenType portType);
+    std::unique_ptr<ASTNode> parseAssignStatement();
+    std::unique_ptr<ASTNode> parseExpression();
 
-    // ½âÎö¶Ë¿ÚÉùÃ÷ (input/output)
-    std::vector<std::string> parsePortDeclarations(TokenType portType);
+    // è¡¨è¾¾å¼è§£æå±‚çº§ï¼ˆæŒ‰ä¼˜å…ˆçº§ä»ä½åˆ°é«˜ï¼‰
+    std::unique_ptr<ASTNode> parseOrExpression();      // ä¼˜å…ˆçº§æœ€ä½: |
+    std::unique_ptr<ASTNode> parseAndExpression();     // ä¼˜å…ˆçº§: &
+    std::unique_ptr<ASTNode> parseEqualityExpression(); // ä¼˜å…ˆçº§: ==
+    std::unique_ptr<ASTNode> parseShiftExpression();    // ä¼˜å…ˆçº§: <<
+    std::unique_ptr<ASTNode> parseAdditiveExpression(); // ä¼˜å…ˆçº§: + -
+    std::unique_ptr<ASTNode> parseMultiplicativeExpression(); // ä¼˜å…ˆçº§: *
+    std::unique_ptr<ASTNode> parseUnaryExpression();    // ä¼˜å…ˆçº§: ! ^
+    std::unique_ptr<ASTNode> parseLogicalOrExpression();   // ||
+    std::unique_ptr<ASTNode> parseLogicalAndExpression();  // &&
+    std::unique_ptr<ASTNode> parsePrimaryExpression();
+    std::unique_ptr<ASTNode> parseIdentifier();
+    std::unique_ptr<ASTNode> parseBitOrExpression();
+    std::unique_ptr<ASTNode> parseBitAndExpression();
 
-    // ½âÎöassignÓï¾ä
-    ASTNode* parseAssignStatement();
-
-    // ½âÎö±í´ïÊ½ (Ö§³ÖÓÅÏÈ¼¶: ! > & > |)
-    ASTNode* parseExpression();
-
-    // ½âÎöÂß¼­»ò±í´ïÊ½ (|)
-    ASTNode* parseOrExpression();
-
-    // ½âÎöÂß¼­Óë±í´ïÊ½ (&)
-    ASTNode* parseAndExpression();
-
-    // ½âÎöÒ»Ôª±í´ïÊ½ (!)
-    ASTNode* parseUnaryExpression();
-
-    // ½âÎöÖ÷±í´ïÊ½ (±äÁ¿»òÀ¨ºÅ±í´ïÊ½)
-    ASTNode* parsePrimaryExpression();
-
-    // ½âÎö±êÊ¶·û
-    ASTNode* parseIdentifier();
-
-    // ´´½¨AST½Úµã
-    ASTNode* createNode(const std::string& type, const std::string& value);
+    // åˆ›å»ºèŠ‚ç‚¹è¿”å› unique_ptr
+    std::unique_ptr<ASTNode> createNode(const std::string& type, const std::string& value);
 
 public:
     Parser();
-
-    // ½âÎötokenÁ÷£¬·µ»ØAST¸ù½Úµã
-    ASTNode* parse(const std::vector<Token>& tokens);
+    std::unique_ptr<ASTNode> parse(const std::vector<Token>& tokens);
 };

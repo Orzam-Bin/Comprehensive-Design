@@ -31,14 +31,14 @@ Token Parser::expect(TokenType type, const std::string& errorMsg) {
         ", got: " + std::to_string(currentToken().type));
 }
 
-ASTNode* Parser::createNode(const std::string& type, const std::string& value) {
-    ASTNode* node = new ASTNode();
+std::unique_ptr<ASTNode> Parser::createNode(const std::string& type, const std::string& value) {
+    auto node = std::make_unique<ASTNode>();
     node->type = type;
     node->value = value;
     return node;
 }
 
-ASTNode* Parser::parse(const std::vector<Token>& tokens) {
+std::unique_ptr<ASTNode> Parser::parse(const std::vector<Token>& tokens) {
     tokens_ = tokens;
     pos_ = 0;
 
@@ -46,21 +46,19 @@ ASTNode* Parser::parse(const std::vector<Token>& tokens) {
         return nullptr;
     }
 
-    // ½âÎöÄ£¿é
     return parseModule();
 }
 
-ASTNode* Parser::parseModule() {
+std::unique_ptr<ASTNode> Parser::parseModule() {
     expect(TOKEN_MODULE, "Expected 'module' keyword");
     Token moduleName = expect(TOKEN_IDENTIFIER, "Expected module name");
 
-    // ÌáÇ°´´½¨Ä£¿é¸ù½Úµã£¬ÒÔ±ã¹ÒÔØºóĞø½âÎö³öµÄ¶Ë¿ÚºÍÄÚ²¿ÉùÃ÷
-    ASTNode* moduleNode = createNode("module", moduleName.value);
+    auto moduleNode = createNode("module", moduleName.value);
 
-    // ½âÎö¶Ë¿ÚÁĞ±í²¢¹ÒÔØµ½Ä£¿é½Úµã
+    // è§£æç«¯å£åˆ—è¡¨å¹¶æŒ‚è½½åˆ°æ¨¡å—èŠ‚ç‚¹
     if (check(TOKEN_LPAREN)) {
-        advance(); // ÏûºÄ '('
-        ASTNode* portListNode = createNode("port_list", "");
+        advance();
+        auto portListNode = createNode("port_list", "");
 
         while (!check(TOKEN_RPAREN) && !check(TOKEN_EOF)) {
             if (check(TOKEN_IDENTIFIER)) {
@@ -69,7 +67,7 @@ ASTNode* Parser::parseModule() {
                 portListNode->children.push_back(createNode("port", portName.value));
             }
             else if (check(TOKEN_COMMA)) {
-                advance(); // Ìø¹ı¶ººÅ
+                advance();
             }
             else {
                 throw std::runtime_error("Parser Error: Unexpected token in port list: " + currentToken().value);
@@ -77,18 +75,16 @@ ASTNode* Parser::parseModule() {
         }
 
         if (check(TOKEN_RPAREN)) {
-            advance(); // ÏûºÄ ')'
+            advance();
         }
 
-        moduleNode->children.push_back(portListNode);
+        moduleNode->children.push_back(std::move(portListNode));
     }
 
-    // ÏûºÄÄ£¿é¶¨ÒåÄ©Î²µÄ·ÖºÅ
     if (check(TOKEN_SEMICOLON)) {
         advance();
     }
 
-    // Ñ­»·½âÎöÄ£¿éÄÚ²¿ÉùÃ÷£¬Ö±µ½Óöµ½ endmodule
     while (!check(TOKEN_EOF)) {
         if (check(TOKEN_ENDMODULE)) {
             advance();
@@ -96,15 +92,17 @@ ASTNode* Parser::parseModule() {
         }
         else if (check(TOKEN_INPUT)) {
             advance();
-            Token portName = expect(TOKEN_IDENTIFIER, "Expected input port name");
-            expect(TOKEN_SEMICOLON, "Expected ';'");
-            moduleNode->children.push_back(createNode("input", portName.value));
+            auto inputNodes = parsePortList(TOKEN_INPUT);
+            for (auto& node : inputNodes) {
+                moduleNode->children.push_back(std::move(node));
+            }
         }
         else if (check(TOKEN_OUTPUT)) {
             advance();
-            Token portName = expect(TOKEN_IDENTIFIER, "Expected output port name");
-            expect(TOKEN_SEMICOLON, "Expected ';'");
-            moduleNode->children.push_back(createNode("output", portName.value));
+            auto outputNodes = parsePortList(TOKEN_OUTPUT);
+            for (auto& node : outputNodes) {
+                moduleNode->children.push_back(std::move(node));
+            }
         }
         else if (check(TOKEN_ASSIGN)) {
             moduleNode->children.push_back(parseAssignStatement());
@@ -117,104 +115,186 @@ ASTNode* Parser::parseModule() {
     return moduleNode;
 }
 
-ASTNode* Parser::parseAssignStatement() {
-    // ÆÚÍû assign ¹Ø¼ü×Ö
-    expect(TOKEN_ASSIGN, "ÆÚÍû 'assign' ¹Ø¼ü×Ö");
+std::vector<std::unique_ptr<ASTNode>> Parser::parsePortList(TokenType portType) {
+    std::vector<std::unique_ptr<ASTNode>> portNodes;
 
-    // ½âÎöÄ¿±ê±äÁ¿
-    Token target = expect(TOKEN_IDENTIFIER, "ÆÚÍû¸³ÖµÄ¿±ê±äÁ¿Ãû");
+    Token firstPort = expect(TOKEN_IDENTIFIER, "Expected port name");
+    std::string nodeType = (portType == TOKEN_INPUT) ? "input" : "output";
+    portNodes.push_back(createNode(nodeType, firstPort.value));
 
-    // ÆÚÍûµÈºÅ
-    expect(TOKEN_EQ, "ÆÚÍû '='");
+    while (check(TOKEN_COMMA)) {
+        advance();
+        Token nextPort = expect(TOKEN_IDENTIFIER, "Expected port name after comma");
+        portNodes.push_back(createNode(nodeType, nextPort.value));
+    }
 
-    // ½âÎö±í´ïÊ½
-    ASTNode* exprNode = parseExpression();
+    expect(TOKEN_SEMICOLON, "Expected ';' after port declaration");
 
-    // ÆÚÍû·ÖºÅ
-    expect(TOKEN_SEMICOLON, "ÆÚÍû ';' ½áÊøassignÓï¾ä");
+    return portNodes;
+}
 
-    // ´´½¨assign½Úµã
-    ASTNode* assignNode = createNode("assign", target.value);
-    assignNode->children.push_back(exprNode);
+std::unique_ptr<ASTNode> Parser::parseAssignStatement() {
+    expect(TOKEN_ASSIGN, "æœŸæœ› 'assign' å…³é”®å­—");
+    Token target = expect(TOKEN_IDENTIFIER, "æœŸæœ›èµ‹å€¼ç›®æ ‡å˜é‡å");
+    expect(TOKEN_EQ, "æœŸæœ› '='");
+    auto exprNode = parseExpression();
+    expect(TOKEN_SEMICOLON, "æœŸæœ› ';' ç»“æŸassignè¯­å¥");
 
+    auto assignNode = createNode("assign", target.value);
+    assignNode->children.push_back(std::move(exprNode));
     return assignNode;
 }
 
-ASTNode* Parser::parseExpression() {
-    // °´ÓÅÏÈ¼¶½âÎö: | ÓÅÏÈ¼¶×îµÍ
-    return parseOrExpression();
+std::unique_ptr<ASTNode> Parser::parseExpression() {
+    return parseLogicalOrExpression();
 }
 
-ASTNode* Parser::parseOrExpression() {
-    // ½âÎö×ó²Ù×÷Êı£¨Óë±í´ïÊ½£©
-    ASTNode* left = parseAndExpression();
+// ä¼˜å…ˆçº§æœ€ä½: | (OR)
+std::unique_ptr<ASTNode> Parser::parseOrExpression() {
+    auto left = parseAndExpression();
 
-    // Èç¹ûÓöµ½ | ²Ù×÷·û£¬¹¹½¨or½Úµã
     while (check(TOKEN_OR)) {
         Token op = currentToken();
         advance();
+        auto right = parseAndExpression();
 
-        ASTNode* right = parseAndExpression();
-
-        ASTNode* orNode = createNode("op", op.value);
-        orNode->children.push_back(left);
-        orNode->children.push_back(right);
-        left = orNode;
+        auto orNode = createNode("op", op.value);
+        orNode->children.push_back(std::move(left));
+        orNode->children.push_back(std::move(right));
+        left = std::move(orNode);
     }
 
     return left;
 }
 
-ASTNode* Parser::parseAndExpression() {
-    // ½âÎö×ó²Ù×÷Êı£¨Ò»Ôª±í´ïÊ½£©
-    ASTNode* left = parseUnaryExpression();
+// ä¼˜å…ˆçº§: & (AND)
+std::unique_ptr<ASTNode> Parser::parseAndExpression() {
+    auto left = parseEqualityExpression();
 
-    // Èç¹ûÓöµ½ & ²Ù×÷·û£¬¹¹½¨and½Úµã
     while (check(TOKEN_AND)) {
         Token op = currentToken();
         advance();
+        auto right = parseEqualityExpression();
 
-        ASTNode* right = parseUnaryExpression();
-
-        ASTNode* andNode = createNode("op", op.value);
-        andNode->children.push_back(left);
-        andNode->children.push_back(right);
-        left = andNode;
+        auto andNode = createNode("op", op.value);
+        andNode->children.push_back(std::move(left));
+        andNode->children.push_back(std::move(right));
+        left = std::move(andNode);
     }
 
     return left;
 }
 
-ASTNode* Parser::parseUnaryExpression() {
-    // ´¦ÀíÒ»Ôª²Ù×÷·û !
-    if (check(TOKEN_NOT)) {
+// ä¼˜å…ˆçº§: == (Equality)
+std::unique_ptr<ASTNode> Parser::parseEqualityExpression() {
+    auto left = parseShiftExpression();
+
+    while (check(TOKEN_EQ_EQ)) {
         Token op = currentToken();
         advance();
+        auto right = parseShiftExpression();
 
-        ASTNode* operand = parseUnaryExpression();
+        auto eqNode = createNode("op", op.value);
+        eqNode->children.push_back(std::move(left));
+        eqNode->children.push_back(std::move(right));
+        left = std::move(eqNode);
+    }
 
-        ASTNode* notNode = createNode("op", op.value);
-        notNode->children.push_back(operand);
+    return left;
+}
+
+// ä¼˜å…ˆçº§: << (Shift)
+std::unique_ptr<ASTNode> Parser::parseShiftExpression() {
+    auto left = parseAdditiveExpression();
+
+    while (check(TOKEN_SHIFT_L)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseAdditiveExpression();
+
+        auto shiftNode = createNode("op", op.value);
+        shiftNode->children.push_back(std::move(left));
+        shiftNode->children.push_back(std::move(right));
+        left = std::move(shiftNode);
+    }
+
+    return left;
+}
+
+// ä¼˜å…ˆçº§: + - (Additive)
+std::unique_ptr<ASTNode> Parser::parseAdditiveExpression() {
+    auto left = parseMultiplicativeExpression();
+
+    while (check(TOKEN_PLUS) || check(TOKEN_MINUS)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseMultiplicativeExpression();
+
+        auto addNode = createNode("op", op.value);
+        addNode->children.push_back(std::move(left));
+        addNode->children.push_back(std::move(right));
+        left = std::move(addNode);
+    }
+
+    return left;
+}
+
+// ä¼˜å…ˆçº§: * (Multiplicative)
+std::unique_ptr<ASTNode> Parser::parseMultiplicativeExpression() {
+    auto left = parseUnaryExpression();
+
+    while (check(TOKEN_MUL)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseUnaryExpression();
+
+        auto mulNode = createNode("op", op.value);
+        mulNode->children.push_back(std::move(left));
+        mulNode->children.push_back(std::move(right));
+        left = std::move(mulNode);
+    }
+
+    return left;
+}
+
+
+std::unique_ptr<ASTNode> Parser::parseUnaryExpression() {
+    // å¤„ç†é€»è¾‘é ! å’Œä½å–å ~
+    if (check(TOKEN_LOGICAL_NOT) || check(TOKEN_NOT)) {
+        Token op = currentToken();
+        advance();
+        auto operand = parseUnaryExpression();
+
+        auto notNode = createNode("op", op.value);
+        notNode->children.push_back(std::move(operand));
         return notNode;
     }
 
-    // ´¦ÀíÒ»Ôª²Ù×÷·û ^ 
+    if (check(TOKEN_BIT_NOT)) {
+        Token op = currentToken();
+        advance();
+        auto operand = parseUnaryExpression();
+
+        auto notNode = createNode("op", "~");
+        notNode->children.push_back(std::move(operand));
+        return notNode;
+    }
+
     if (check(TOKEN_XOR)) {
         Token op = currentToken();
         advance();
+        auto operand = parseUnaryExpression();
 
-        ASTNode* operand = parseUnaryExpression();
-
-        ASTNode* xorNode = createNode("op", op.value);
-        xorNode->children.push_back(operand);
+        auto xorNode = createNode("op", "^");
+        xorNode->children.push_back(std::move(operand));
         return xorNode;
     }
 
-    // ·ñÔò½âÎöÖ÷±í´ïÊ½
     return parsePrimaryExpression();
 }
 
-ASTNode* Parser::parsePrimaryExpression() {
+// ä¼˜å…ˆçº§æœ€é«˜: å­—é¢é‡ã€å˜é‡ã€æ‹¬å·è¡¨è¾¾å¼
+std::unique_ptr<ASTNode> Parser::parsePrimaryExpression() {
     if (check(TOKEN_IDENTIFIER)) {
         return parseIdentifier();
     }
@@ -224,19 +304,95 @@ ASTNode* Parser::parsePrimaryExpression() {
         return createNode("number", numToken.value);
     }
     else if (check(TOKEN_LPAREN)) {
-        advance(); // Ìø¹ı '('
-        ASTNode* expr = parseExpression();
-        expect(TOKEN_RPAREN, "ÆÚÍû ')'");
+        advance();
+        auto expr = parseExpression();
+        expect(TOKEN_RPAREN, "æœŸæœ› ')'");
         return expr;
     }
+    else if (check(TOKEN_LOGICAL_NOT) || check(TOKEN_NOT) || check(TOKEN_BIT_NOT)) {
+        // å¤„ç†ä¸€å…ƒè¿ç®—ç¬¦å¼€å¤´çš„è¡¨è¾¾å¼ï¼Œå¦‚ !c
+        return parseUnaryExpression();
+    }
     else {
-        throw std::runtime_error("Parser Error: ÆÚÍû±êÊ¶·û¡¢Êı×Ö»ò '('£¬µ«µÃµ½: " +
-            currentToken().value);
+        throw std::runtime_error("Parser Error: æœŸæœ›æ ‡è¯†ç¬¦ã€æ•°å­—æˆ– '('ï¼Œä½†å¾—åˆ°: " +
+            currentToken().value + " type: " + std::to_string(currentToken().type));
     }
 }
 
-ASTNode* Parser::parseIdentifier() {
+std::unique_ptr<ASTNode> Parser::parseIdentifier() {
     Token ident = currentToken();
     advance();
     return createNode("var", ident.value);
+}
+
+// é€»è¾‘æˆ– (æœ€ä½ä¼˜å…ˆçº§)
+std::unique_ptr<ASTNode> Parser::parseLogicalOrExpression() {
+    auto left = parseLogicalAndExpression();
+
+    while (check(TOKEN_LOGICAL_OR)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseLogicalAndExpression();
+
+        auto orNode = createNode("op", op.value);
+        orNode->children.push_back(std::move(left));
+        orNode->children.push_back(std::move(right));
+        left = std::move(orNode);
+    }
+
+    return left;
+}
+
+// é€»è¾‘ä¸
+std::unique_ptr<ASTNode> Parser::parseLogicalAndExpression() {
+    auto left = parseBitOrExpression();
+
+    while (check(TOKEN_LOGICAL_AND)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseBitOrExpression();
+
+        auto andNode = createNode("op", op.value);
+        andNode->children.push_back(std::move(left));
+        andNode->children.push_back(std::move(right));
+        left = std::move(andNode);
+    }
+
+    return left;
+}
+
+// æŒ‰ä½æˆ–
+std::unique_ptr<ASTNode> Parser::parseBitOrExpression() {
+    auto left = parseBitAndExpression();
+
+    while (check(TOKEN_BIT_OR)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseBitAndExpression();
+
+        auto orNode = createNode("op", "|");
+        orNode->children.push_back(std::move(left));
+        orNode->children.push_back(std::move(right));
+        left = std::move(orNode);
+    }
+
+    return left;
+}
+
+// æŒ‰ä½ä¸
+std::unique_ptr<ASTNode> Parser::parseBitAndExpression() {
+    auto left = parseEqualityExpression();
+
+    while (check(TOKEN_BIT_AND)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseEqualityExpression();
+
+        auto andNode = createNode("op", "&");
+        andNode->children.push_back(std::move(left));
+        andNode->children.push_back(std::move(right));
+        left = std::move(andNode);
+    }
+
+    return left;
 }

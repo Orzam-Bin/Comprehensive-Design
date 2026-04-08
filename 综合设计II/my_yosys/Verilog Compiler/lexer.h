@@ -1,5 +1,5 @@
 #pragma once
-#include "../Common/common.h"  // ÒıÈëÄãµÄ TokenType/Token ¶¨Òå
+#include "../Common/common.h"  // åŒ…å« TokenType/Token å®šä¹‰
 #include <string>
 #include <vector>
 #include <fstream>
@@ -9,30 +9,38 @@
 
 class Lexer {
 private:
-    // ½âÎö×´Ì¬£¨·Çconst£¬±ÜÃâconst_castÎ¥¹æ£©
-    std::string input_;  // ´æ´¢ÎÄ¼şÄÚÈİ
-    size_t pos_;         // µ±Ç°½âÎöÎ»ÖÃ
-    size_t len_;         // ÊäÈëÄÚÈİ³¤¶È
+    std::string input_;  // å­˜å‚¨æ–‡ä»¶å†…å®¹
+    size_t pos_;         // å½“å‰è§£æä½ç½®
+    size_t len_;         // è¾“å…¥æ•°æ®é•¿åº¦
 
-    // ¸¨Öúº¯Êı£ºÌø¹ı¿Õ°×·û£¨¿Õ¸ñ¡¢ÖÆ±í·û¡¢»»ĞĞ¡¢»Ø³µ£©
-    void skipWhitespace();
+    // è·³è¿‡ç©ºç™½å­—ç¬¦ï¼ˆç©ºæ ¼ã€åˆ¶è¡¨ç¬¦ã€æ¢è¡Œã€å›è½¦ï¼‰å’Œæ³¨é‡Š
+    void skipWhitespaceAndComments();
 
-    // ¸¨Öúº¯Êı£º½âÎö±êÊ¶·û/¹Ø¼ü×Ö£¨module/assign/input/output£©
+    // è·³è¿‡å•è¡Œæ³¨é‡Š //
+    void skipLineComment();
+
+    // è·³è¿‡å¤šè¡Œæ³¨é‡Š /* */
+    void skipBlockComment();
+
+    // è§£ææ ‡è¯†ç¬¦/å…³é”®å­—ï¼ˆmodule/assign/input/output/reg/alwaysç­‰ï¼‰
     std::string parseIdentifier();
 
-    // ¸¨Öúº¯Êı£º½âÎöVerilogÊı×Ö£¨1'b0¡¢32'hFF¡¢5'd10µÈ£©
+    // è§£æVerilogæ•°å­—ï¼ˆ1'b0ã€32'hFFã€5'd10ç­‰ï¼‰
     std::string parseNumber();
 
-    // ¸¨Öúº¯Êı£º¶ÁÈ¡ÎÄ¼şÄÚÈİµ½×Ö·û´®£¨¶ş½øÖÆÄ£Ê½±ÜÃâ»»ĞĞ·ûÎÊÌâ£©
+    // ä»æ–‡ä»¶è¯»å–å†…å®¹ï¼ˆäºŒè¿›åˆ¶æ¨¡å¼é¿å…æ¢è¡Œç¬¦é—®é¢˜ï¼‰
     std::string readFile(const std::string& filePath);
 
-    // ºËĞÄ£º»ñÈ¡ÏÂÒ»¸öToken
+    // æ ¸å¿ƒï¼šè·å–ä¸‹ä¸€ä¸ªTokenï¼ˆé‡æ„ä¸ºswitch-caseå®ç°ï¼‰
     Token nextToken();
 
 public:
-    // ¹¹Ôìº¯Êı£º³õÊ¼»¯½âÎö×´Ì¬
+    // æ„é€ å‡½æ•°åˆå§‹åŒ–è§£æçŠ¶æ€
     Lexer() : pos_(0), len_(0) {}
 
-    // ºËĞÄ½Ó¿Ú£ºÍêÈ«¼æÈİÔ­Ê¼¿ò¼Ü£¬ÊäÈëÎÄ¼şÂ·¾¶£¬Êä³öTokenÁĞ±í
+    // å¯¹å¤–æ¥å£ï¼šä¼ å…¥æ–‡ä»¶è·¯å¾„ï¼Œè¿”å›Tokenåˆ—è¡¨
     std::vector<Token> tokenize(const std::string& filePath);
+
+    // é‡è½½ï¼šç›´æ¥ä¼ å…¥å­—ç¬¦ä¸²è§£æï¼ˆæ–°å¢ï¼Œæ»¡è¶³è¾“å…¥stringéœ€æ±‚ï¼‰
+    std::vector<Token> tokenizeString(const std::string& input);
 };

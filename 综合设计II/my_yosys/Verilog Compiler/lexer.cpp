@@ -1,31 +1,54 @@
 #include "lexer.h"
 
-// ===================== ºËĞÄ½Ó¿ÚÊµÏÖ£¨¼æÈİÔ­Ê¼¿ò¼Ü£©=====================
+// å¯¹å¤–æ¥å£ï¼šè§£ææ–‡ä»¶
 std::vector<Token> Lexer::tokenize(const std::string& filePath) {
-    std::vector<Token> tokens;  // ±£ÁôÔ­Ê¼´úÂëµÄ³õÊ¼»¯Âß¼­
-
-    // 1. ¶ÁÈ¡ÎÄ¼şÄÚÈİ²¢³õÊ¼»¯½âÎö×´Ì¬
+    std::vector<Token> tokens;
+    // 1. è¯»å–æ–‡ä»¶å†…å®¹å¹¶åˆå§‹åŒ–è§£æçŠ¶æ€
     input_ = readFile(filePath);
     pos_ = 0;
     len_ = input_.size();
 
-    // 2. Ñ­»·½âÎöËùÓĞToken£¬Ö±µ½TOKEN_EOF
+    // 2. å¾ªç¯è§£æTokenç›´åˆ°EOF
     Token token = nextToken();
     while (token.type != TOKEN_EOF) {
         tokens.push_back(token);
         token = nextToken();
     }
 
-    return tokens;  // ±£ÁôÔ­Ê¼´úÂëµÄ·µ»ØÂß¼­
+    return tokens;
 }
 
-// ===================== Ë½ÓĞ¸¨Öúº¯ÊıÊµÏÖ =====================
-// Ìø¹ı¿Õ°×·û£¨¿Õ¸ñ¡¢ÖÆ±í·û¡¢»»ĞĞ¡¢»Ø³µ£©
-void Lexer::skipWhitespace() {
+// æ–°å¢ï¼šç›´æ¥è§£æå­—ç¬¦ä¸²ï¼ˆæ»¡è¶³è¾“å…¥stringçš„éœ€æ±‚ï¼‰
+std::vector<Token> Lexer::tokenizeString(const std::string& input) {
+    std::vector<Token> tokens;
+    input_ = input;
+    pos_ = 0;
+    len_ = input_.size();
+
+    Token token = nextToken();
+    while (token.type != TOKEN_EOF) {
+        tokens.push_back(token);
+        token = nextToken();
+    }
+
+    return tokens;
+}
+
+// è·³è¿‡ç©ºç™½å­—ç¬¦å’Œæ³¨é‡Š
+void Lexer::skipWhitespaceAndComments() {
     while (pos_ < len_) {
         char c = input_[pos_];
+        // è·³è¿‡æ™®é€šç©ºç™½ç¬¦
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
             pos_++;
+        }
+        // æ£€æµ‹å•è¡Œæ³¨é‡Š //
+        else if (c == '/' && pos_ + 1 < len_ && input_[pos_ + 1] == '/') {
+            skipLineComment();
+        }
+        // æ£€æµ‹å¤šè¡Œæ³¨é‡Š /*
+        else if (c == '/' && pos_ + 1 < len_ && input_[pos_ + 1] == '*') {
+            skipBlockComment();
         }
         else {
             break;
@@ -33,46 +56,70 @@ void Lexer::skipWhitespace() {
     }
 }
 
-// ½âÎö±êÊ¶·û/¹Ø¼ü×Ö£¨ÑÏ¸ñ×ñÑ­Verilog¹æÔò£©
+// è·³è¿‡å•è¡Œæ³¨é‡Š //
+void Lexer::skipLineComment() {
+    pos_ += 2;  // è·³è¿‡//
+    while (pos_ < len_ && input_[pos_] != '\n') {
+        pos_++;
+    }
+}
+
+// è·³è¿‡å¤šè¡Œæ³¨é‡Š /* */
+void Lexer::skipBlockComment() {
+    pos_ += 2;  // è·³è¿‡/*
+    while (pos_ < len_) {
+        if (input_[pos_] == '*' && pos_ + 1 < len_ && input_[pos_ + 1] == '/') {
+            pos_ += 2;  // è·³è¿‡*/
+            break;
+        }
+        pos_++;
+    }
+    // æ£€æµ‹æœªé—­åˆçš„å¤šè¡Œæ³¨é‡Š
+    if (pos_ >= len_) {
+        throw std::runtime_error("Lexer Error: æœªé—­åˆçš„å¤šè¡Œæ³¨é‡Š /* */");
+    }
+}
+
+// è§£ææ ‡è¯†ç¬¦/å…³é”®å­—
 std::string Lexer::parseIdentifier() {
     size_t start = pos_;
-    // Verilog±êÊ¶·û¹æÔò£º×ÖÄ¸/ÏÂ»®Ïß¿ªÍ·£¬ºó¸ú×ÖÄ¸/Êı×Ö/ÏÂ»®Ïß
+    // Verilogæ ‡è¯†ç¬¦è§„åˆ™ï¼šå­—æ¯/ä¸‹åˆ’çº¿å¼€å¤´ï¼Œåè·Ÿå­—æ¯/æ•°å­—/ä¸‹åˆ’çº¿
     while (pos_ < len_ && (isalnum(input_[pos_]) || input_[pos_] == '_')) {
         pos_++;
     }
     return input_.substr(start, pos_ - start);
 }
 
-// ½âÎöVerilogÊı×Ö£¨Ö§³Ö1'b0¡¢32'hFF¡¢5'd10¡¢123µÈ¸ñÊ½£©
+// è§£æVerilogæ•°å­—
 std::string Lexer::parseNumber() {
     size_t start = pos_;
 
-    // µÚÒ»²½£º½âÎöÎ»¿í£¨Êı×Ö²¿·Ö£¬¿ÉÑ¡£©
+    // ç¬¬ä¸€éƒ¨åˆ†ï¼šä½å®½ï¼ˆæ•°å­—ï¼Œå¯é€‰ï¼‰
     if (isdigit(input_[pos_])) {
         while (pos_ < len_ && isdigit(input_[pos_])) {
             pos_++;
         }
     }
 
-    // µÚ¶ş²½£º½âÎö»ùÊı·û£¨'b/'B¡¢'h/'H¡¢'d/'D¡¢'o/'O£©
+    // ç¬¬äºŒéƒ¨åˆ†ï¼šåŸºæ•°ç¬¦ 'b/'B/'h/'H/'d/'D/'o/'O
     if (pos_ < len_ && input_[pos_] == '\'') {
-        pos_++;  // Ìø¹ı'
+        pos_++;  // è·³è¿‡'
         if (pos_ < len_ && (input_[pos_] == 'b' || input_[pos_] == 'B' ||
             input_[pos_] == 'h' || input_[pos_] == 'H' ||
             input_[pos_] == 'd' || input_[pos_] == 'D' ||
             input_[pos_] == 'o' || input_[pos_] == 'O')) {
-            pos_++;  // Ìø»ùÊı·û
+            pos_++;  // è·³åŸºæ•°ç¬¦
 
-            // µÚÈı²½£º½âÎöÊıÖµ²¿·Ö£¨Æ¥Åä¶ÔÓ¦½øÖÆ£©
+            // ç¬¬ä¸‰éƒ¨åˆ†ï¼šæ•°å­—å€¼ï¼ˆåŒ¹é…å¯¹åº”è¿›åˆ¶ï¼‰
             char base = tolower(input_[pos_ - 1]);
             while (pos_ < len_) {
                 char c = input_[pos_];
                 bool is_valid = false;
                 switch (base) {
-                case 'b': is_valid = (c == '0' || c == '1'); break;    // ¶ş½øÖÆ
-                case 'h': is_valid = isxdigit(c); break;               // Ê®Áù½øÖÆ
-                case 'd': is_valid = isdigit(c); break;                // Ê®½øÖÆ
-                case 'o': is_valid = (c >= '0' && c <= '7'); break;    // °Ë½øÖÆ
+                case 'b': is_valid = (c == '0' || c == '1'); break;    // äºŒè¿›åˆ¶
+                case 'h': is_valid = isxdigit(c); break;               // åå…­è¿›åˆ¶
+                case 'd': is_valid = isdigit(c); break;                // åè¿›åˆ¶
+                case 'o': is_valid = (c >= '0' && c <= '7'); break;    // å…«è¿›åˆ¶
                 default: break;
                 }
                 if (is_valid) {
@@ -85,41 +132,41 @@ std::string Lexer::parseNumber() {
         }
         else {
             throw std::runtime_error(
-                "Lexer Error: ÎŞĞ§Êı×Ö¸ñÊ½£¨È±ÉÙºÏ·¨»ùÊı·ûb/h/d/o£© at pos " + std::to_string(pos_)
+                "Lexer Error: æ— æ•ˆæ•°å­—æ ¼å¼ï¼Œç¼ºå°‘åˆæ³•åŸºæ•°ç¬¦(b/h/d/o) at pos " + std::to_string(pos_)
             );
         }
     }
     else {
-        // ´¿Êı×Ö£¨ÎŞ»ùÊı·û£¬Ä¬ÈÏÊ®½øÖÆ£©
+        // çº¯æ•°å­—ï¼ˆæ— åŸºæ•°ç¬¦ï¼Œé»˜è®¤åè¿›åˆ¶ï¼‰
         while (pos_ < len_ && isdigit(input_[pos_])) {
             pos_++;
         }
     }
 
-    // Ğ£ÑéÊÇ·ñ½âÎöµ½ÓĞĞ§Êı×Ö
+    // éªŒè¯æ˜¯å¦è§£æåˆ°æœ‰æ•ˆæ•°å­—
     if (start == pos_) {
         throw std::runtime_error(
-            "Lexer Error: ÎŞĞ§Êı×Ö at pos " + std::to_string(pos_)
+            "Lexer Error: æ— æ•ˆæ•°å­— at pos " + std::to_string(pos_)
         );
     }
 
     return input_.substr(start, pos_ - start);
 }
 
-// ¶ÁÈ¡ÎÄ¼şÄÚÈİ£¨¶ş½øÖÆÄ£Ê½£¬´¦Àí´óÎÄ¼ş¸ü¸ßĞ§£©
+// è¯»å–æ–‡ä»¶å†…å®¹
 std::string Lexer::readFile(const std::string& filePath) {
     std::ifstream file(filePath, std::ios::in | std::ios::binary);
     if (!file.is_open()) {
-        throw std::runtime_error("Lexer Error: ÎŞ·¨´ò¿ªÎÄ¼ş - " + filePath);
+        throw std::runtime_error("Lexer Error: æ— æ³•æ‰“å¼€æ–‡ä»¶ - " + filePath);
     }
 
-    // Ô¤·ÖÅäÄÚ´æÌáÉıĞ§ÂÊ
+    // é¢„åˆ†é…å†…å­˜æå‡æ•ˆç‡
     std::string content;
     file.seekg(0, std::ios::end);
     content.reserve(static_cast<size_t>(file.tellg()));
     file.seekg(0, std::ios::beg);
 
-    // ¶ÁÈ¡Õû¸öÎÄ¼ş
+    // è¯»å–æ•´ä¸ªæ–‡ä»¶
     content.assign(
         std::istreambuf_iterator<char>(file),
         std::istreambuf_iterator<char>()
@@ -129,92 +176,217 @@ std::string Lexer::readFile(const std::string& filePath) {
     return content;
 }
 
-// ºËĞÄ£º»ñÈ¡ÏÂÒ»¸öToken£¨¸²¸ÇËùÓĞÒªÇóµÄ´Ê·¨µ¥Ôª£©
+// é‡æ„ä¸ºswitch-caseå®ç°çš„nextToken
 Token Lexer::nextToken() {
-    skipWhitespace();  // ÏÈÌø¹ıËùÓĞ¿Õ°×·û
+    skipWhitespaceAndComments();  // è·³è¿‡ç©ºç™½å’Œæ³¨é‡Š
 
-    // ½âÎö½áÊø£¬·µ»ØTOKEN_EOF
+    // åˆ°è¾¾è¾“å…¥æœ«å°¾è¿”å›EOF
     if (pos_ >= len_) {
         return Token{ TOKEN_EOF, "" };
     }
 
     char curr_char = input_[pos_];
+    Token token;
 
-    // 1. ½âÎöµ¥×Ö·û²Ù×÷·û/·ûºÅ
-    if (curr_char == '=') {
-        pos_++;
-        return Token{ TOKEN_EQ, "=" };
+    // æ ¸å¿ƒï¼šswitch-caseè§£æå•å­—ç¬¦/å¤šå­—ç¬¦æ“ä½œç¬¦
+    switch (curr_char) {
+        // å•å­—ç¬¦åŸºç¡€ç¬¦å·
+    case '=': {
+        // æ£€æµ‹ == ï¼ˆå…³ç³»è¿ç®—ç­‰äºï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
+            pos_ += 2;
+            token = { TOKEN_EQ_EQ, "==" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_EQ, "=" };
+        }
+        break;
     }
-    else if (curr_char == '&') {
-        pos_++;
-        return Token{ TOKEN_AND, "&" };
+    case '&': {
+        // æ£€æµ‹ && ï¼ˆé€»è¾‘ä¸ï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '&') {
+            pos_ += 2;
+            token = { TOKEN_LOGICAL_AND, "&&" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_BIT_AND, "&" };
+        }
+        break;
     }
-    else if (curr_char == '|') {
-        pos_++;
-        return Token{ TOKEN_OR, "|" };
+    case '|': {
+        // æ£€æµ‹ || ï¼ˆé€»è¾‘æˆ–ï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '|') {
+            pos_ += 2;
+            token = { TOKEN_LOGICAL_OR, "||" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_BIT_OR, "|" };
+        }
+        break;
     }
-    else if (curr_char == '^') {
-        pos_++;
-        return Token{ TOKEN_XOR, "^" };
+    case '!': {
+        // æ£€æµ‹ != ï¼ˆå…³ç³»è¿ç®—ä¸ç­‰äºï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
+            pos_ += 2;
+            token = { TOKEN_NOT_EQ, "!=" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_LOGICAL_NOT, "!" };
+        }
+        break;
     }
-    else if (curr_char == '!') {
-        pos_++;
-        return Token{ TOKEN_NOT, "!" };
+    case '<': {
+        // æ£€æµ‹ <= ï¼ˆå°äºç­‰äºï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
+            pos_ += 2;
+            token = { TOKEN_LE, "<=" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_LT, "<" };
+        }
+        break;
     }
-    else if (curr_char == ';') {
-        pos_++;
-        return Token{ TOKEN_SEMICOLON, ";" };
+    case '>': {
+        // æ£€æµ‹ >= ï¼ˆå¤§äºç­‰äºï¼‰
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
+            pos_ += 2;
+            token = { TOKEN_GE, ">=" };
+        }
+        else {
+            pos_++;
+            token = { TOKEN_GT, ">" };
+        }
+        break;
     }
-    else if (curr_char == ',') {
+    case '~': {
         pos_++;
-        return Token{ TOKEN_COMMA, "," };
+        token = { TOKEN_BIT_NOT, "~" };  // æŒ‰ä½å–å
+        break;
     }
-    else if (curr_char == '(') {
+    case '@': {
         pos_++;
-        return Token{ TOKEN_LPAREN, "(" };
+        token = { TOKEN_AT, "@" };  // äº‹ä»¶æ§åˆ¶ç¬¦
+        break;
     }
-    else if (curr_char == ')') {
+    case ':': {
         pos_++;
-        return Token{ TOKEN_RPAREN, ")" };
+        token = { TOKEN_COLON, ":" };  // å†’å·ï¼ˆä½é€‰æ‹©/èŒƒå›´ï¼‰
+        break;
     }
-
-    // 2. ½âÎöVerilogÊı×Ö£¨ÒÔÊı×Ö¿ªÍ·£©
-    if (isdigit(curr_char)) {
+    case ';': {
+        pos_++;
+        token = { TOKEN_SEMICOLON, ";" };
+        break;
+    }
+    case ',': {
+        pos_++;
+        token = { TOKEN_COMMA, "," };
+        break;
+    }
+    case '(': {
+        pos_++;
+        token = { TOKEN_LPAREN, "(" };
+        break;
+    }
+    case ')': {
+        pos_++;
+        token = { TOKEN_RPAREN, ")" };
+        break;
+    }
+    case '{': {
+        pos_++;
+        token = { TOKEN_LBRACE, "{" };  // ä½æ‹¼æ¥ç¬¦å·¦
+        break;
+    }
+    case '}': {
+        pos_++;
+        token = { TOKEN_RBRACE, "}" };  // ä½æ‹¼æ¥ç¬¦å³
+        break;
+    }
+    case '[': {
+        pos_++;
+        token = { TOKEN_LBRACKET, "[" };  // ç´¢å¼•é€‰æ‹©ç¬¦å·¦
+        break;
+    }
+    case ']': {
+        pos_++;
+        token = { TOKEN_RBRACKET, "]" };  // ç´¢å¼•é€‰æ‹©ç¬¦å³
+        break;
+    }
+    case '^': {
+        pos_++;
+        token = { TOKEN_BIT_XOR, "^" };  // æŒ‰ä½å¼‚æˆ–
+        break;
+    }
+    case '\\': {  // ç§»ä½è¿ç®—ç¬¦ << / >>
+        if (pos_ + 1 < len_ && input_[pos_ + 1] == '<') {
+            pos_ += 2;
+            token = { TOKEN_SHIFT_LEFT, "<<" };  // å·¦ç§»
+        }
+        else if (pos_ + 1 < len_ && input_[pos_ + 1] == '>') {
+            pos_ += 2;
+            token = { TOKEN_SHIFT_RIGHT, ">>" };  // å³ç§»
+        }
+        else {
+            throw std::runtime_error(
+                "Lexer Error: æ— æ•ˆç§»ä½è¿ç®—ç¬¦ at pos " + std::to_string(pos_)
+            );
+        }
+        break;
+    }
+             // æ•°å­—è§£æ
+    case '0': case '1': case '2': case '3': case '4':
+    case '5': case '6': case '7': case '8': case '9': {
         std::string num_str = parseNumber();
-        return Token{ TOKEN_NUMBER, num_str };
+        token = { TOKEN_NUMBER, num_str };
+        break;
     }
-
-    // 3. ½âÎö±êÊ¶·û/¹Ø¼ü×Ö£¨×ÖÄ¸/ÏÂ»®Ïß¿ªÍ·£©
-    if (isalpha(curr_char) || curr_char == '_') {
+            // æ ‡è¯†ç¬¦/å…³é”®å­—ï¼ˆå­—æ¯/ä¸‹åˆ’çº¿å¼€å¤´ï¼‰
+    case 'a': case 'b': case 'c': case 'd': case 'e': case 'f': case 'g':
+    case 'h': case 'i': case 'j': case 'k': case 'l': case 'm': case 'n':
+    case 'o': case 'p': case 'q': case 'r': case 's': case 't': case 'u':
+    case 'v': case 'w': case 'x': case 'y': case 'z':
+    case 'A': case 'B': case 'C': case 'D': case 'E': case 'F': case 'G':
+    case 'H': case 'I': case 'J': case 'K': case 'L': case 'M': case 'N':
+    case 'O': case 'P': case 'Q': case 'R': case 'S': case 'T': case 'U':
+    case 'V': case 'W': case 'X': case 'Y': case 'Z':
+    case '_': {
         std::string ident_str = parseIdentifier();
-        // ×ª»»ÎªĞ¡Ğ´£¬Ö§³ÖVerilog¹Ø¼ü×Ö´óĞ¡Ğ´²»Ãô¸Ğ£¨¿ÉÑ¡£¬¸ù¾İĞèÇóµ÷Õû£©
         std::string ident_lower = ident_str;
         std::transform(ident_lower.begin(), ident_lower.end(), ident_lower.begin(), ::tolower);
 
-        // Æ¥Åä¹Ø¼ü×Ö
-        if (ident_lower == "module") {
-            return Token{ TOKEN_MODULE, ident_str };
-        }
-        else if (ident_lower == "endmodule") {
-            return Token{ TOKEN_ENDMODULE, ident_str };
-		}
-        else if (ident_lower == "assign") {
-            return Token{ TOKEN_ASSIGN, ident_str };
-        }
-        else if (ident_lower == "input") {
-            return Token{ TOKEN_INPUT, ident_str };
-        }
-        else if (ident_lower == "output") {
-            return Token{ TOKEN_OUTPUT, ident_str };
-        }
-        else {
-            // ÆÕÍ¨±êÊ¶·û
-            return Token{ TOKEN_IDENTIFIER, ident_str };
-        }
+        // åŒ¹é…æ‰©å±•å…³é”®å­—
+        if (ident_lower == "module") token = { TOKEN_MODULE, ident_str };
+        else if (ident_lower == "assign") token = { TOKEN_ASSIGN, ident_str };
+        else if (ident_lower == "input") token = { TOKEN_INPUT, ident_str };
+        else if (ident_lower == "output") token = { TOKEN_OUTPUT, ident_str };
+        else if (ident_lower == "reg") token = { TOKEN_REG, ident_str };
+        else if (ident_lower == "wire")    token = { TOKEN_WIRE, ident_str };
+        else if (ident_lower == "always") token = { TOKEN_ALWAYS, ident_str };
+        else if (ident_lower == "initial") token = { TOKEN_INITIAL, ident_str };
+        else if (ident_lower == "begin") token = { TOKEN_BEGIN, ident_str };
+        else if (ident_lower == "end") token = { TOKEN_END, ident_str };
+        else if (ident_lower == "endmodule") token = { TOKEN_ENDMODULE, ident_str };
+        else if (ident_lower == "if") token = { TOKEN_IF, ident_str };
+        else if (ident_lower == "else") token = { TOKEN_ELSE, ident_str };
+        else if (ident_lower == "posedge") token = { TOKEN_POSEDGE, ident_str };
+        else if (ident_lower == "negedge") token = { TOKEN_NEGEDGE, ident_str };
+        else if (ident_lower == "or")      token = { TOKEN_OR, ident_str };
+        else token = { TOKEN_IDENTIFIER, ident_str };  // æ™®é€šæ ‡è¯†ç¬¦
+        break;
+    }
+            // æœªçŸ¥å­—ç¬¦
+    default: {
+        throw std::runtime_error(
+            "Lexer Error: æœªçŸ¥å­—ç¬¦ '" + std::string(1, curr_char) + "' at pos " + std::to_string(pos_)
+        );
+    }
     }
 
-    // Î´Öª×Ö·û£¬Å×³öÒì³££¨Ğ¯´øÎ»ÖÃĞÅÏ¢£©
-    throw std::runtime_error(
-        "Lexer Error: Î´Öª×Ö·û '" + std::string(1, curr_char) + "' at pos " + std::to_string(pos_)
-    );
+    return token;
 }

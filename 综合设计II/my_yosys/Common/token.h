@@ -45,6 +45,7 @@ enum TokenType {
     TOKEN_PLUS,     // +
     TOKEN_MINUS,    // -
     TOKEN_MUL,      // *
+    TOKEN_DIV,      // /
     TOKEN_EQ_EQ,    // ==
     TOKEN_SHIFT_L,  // <<
 

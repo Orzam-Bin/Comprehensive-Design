@@ -323,6 +323,26 @@ Token Lexer::nextToken() {
         token = { TOKEN_BIT_XOR, "^" };  // 按位异或
         break;
     }
+    case '+': {
+        pos_++;
+        token = { TOKEN_PLUS, "+" };
+        break;
+    }
+    case '-': {
+        pos_++;
+        token = { TOKEN_MINUS, "-" };
+        break;
+    }
+    case '*': {
+        pos_++;
+        token = { TOKEN_MUL, "*" };
+        break;
+    }
+    case '/': {
+        pos_++;
+        token = { TOKEN_DIV, "/" };
+        break;
+    }
     case '\\': {  // 移位运算符 << / >>
         if (pos_ + 1 < len_ && input_[pos_ + 1] == '<') {
             pos_ += 2;

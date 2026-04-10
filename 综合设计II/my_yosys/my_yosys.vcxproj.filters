@@ -37,22 +37,13 @@
     <Filter Include="资源文件\Test">
       <UniqueIdentifier>{bc63057f-8fa9-4f5a-8212-b8d8c423b18d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Test\lexer">
-      <UniqueIdentifier>{0cfca623-3a7c-411c-bd6e-7df0f24242f0}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Test\parser">
-      <UniqueIdentifier>{5f58298b-2c8b-4b45-9f1a-5750a563afff}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Test\ast-to-rtl">
-      <UniqueIdentifier>{200f835e-4365-493b-9120-0108ae3e3f8a}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Test\compiler">
-      <UniqueIdentifier>{ca68cc8a-8b90-43f2-a153-9a2ea4daf749}</UniqueIdentifier>
-    </Filter>
     <Filter Include="资源文件\Output">
       <UniqueIdentifier>{cab28c16-3b75-4f1d-ab6a-db4153bde051}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Test\batch">
+    <Filter Include="资源文件\Test\Single">
+      <UniqueIdentifier>{5f58298b-2c8b-4b45-9f1a-5750a563afff}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\Batch">
       <UniqueIdentifier>{e7758a02-1837-4180-ba0d-3ae5644ef4e7}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
@@ -112,37 +103,25 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Test\lexer\test_2.v">
-      <Filter>资源文件\Test\lexer</Filter>
-    </None>
-    <None Include="Test\lexer\test_3.v">
-      <Filter>资源文件\Test\lexer</Filter>
-    </None>
-    <None Include="Test\lexer\test_4.v">
-      <Filter>资源文件\Test\lexer</Filter>
-    </None>
-    <None Include="Test\lexer\test_5.v">
-      <Filter>资源文件\Test\lexer</Filter>
-    </None>
-    <None Include="Test\ast-to-rtl\test_1.v">
-      <Filter>资源文件\Test\ast-to-rtl</Filter>
-    </None>
-    <None Include="Test\compiler\test_1.v">
-      <Filter>资源文件\Test\compiler</Filter>
-    </None>
-    <None Include="Test\parser\test_1.v">
-      <Filter>资源文件\Test\parser</Filter>
-    </None>
-    <None Include="Test\lexer\test_1.v">
-      <Filter>资源文件\Test\lexer</Filter>
-    </None>
-    <None Include="Output\test_1.il">
-      <Filter>资源文件\Output</Filter>
-    </None>
+    <Text Include="Test\Batch\batch_test.txt">
+      <Filter>资源文件\Test\Batch</Filter>
+    </Text>
   </ItemGroup>
   <ItemGroup>
-    <Text Include="Test\batch\Test.txt">
-      <Filter>资源文件\Test\batch</Filter>
-    </Text>
+    <None Include="Test\Single\single_test_1.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
+    <None Include="Test\Single\single_test_2.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
+    <None Include="Test\Single\single_test_3.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
+    <None Include="Test\Single\single_test_4.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
+    <None Include="Test\Single\single_test_5.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
   </ItemGroup>
 </Project>

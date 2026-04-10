@@ -104,6 +104,14 @@ std::unique_ptr<ASTNode> Parser::parseModule() {
                 moduleNode->children.push_back(std::move(node));
             }
         }
+        else if (check(TOKEN_REG) || check(TOKEN_WIRE)) {
+            Token typeToken = currentToken();
+            advance();
+            auto regNodes = parsePortList(typeToken.type);  // 复用 parsePortList
+            for (auto& node : regNodes) {
+                moduleNode->children.push_back(std::move(node));
+            }
+        }
         else if (check(TOKEN_ASSIGN)) {
             moduleNode->children.push_back(parseAssignStatement());
         }
@@ -118,17 +126,40 @@ std::unique_ptr<ASTNode> Parser::parseModule() {
 std::vector<std::unique_ptr<ASTNode>> Parser::parsePortList(TokenType portType) {
     std::vector<std::unique_ptr<ASTNode>> portNodes;
 
-    Token firstPort = expect(TOKEN_IDENTIFIER, "Expected port name");
-    std::string nodeType = (portType == TOKEN_INPUT) ? "input" : "output";
-    portNodes.push_back(createNode(nodeType, firstPort.value));
+    // 检查是否有位宽声明 [msb:lsb]
+    int msb = -1, lsb = -1;
+    if (check(TOKEN_LBRACKET)) {
+        advance();  // 跳过 [
+        Token msbToken = expect(TOKEN_NUMBER, "期望位宽 MSB");
+        expect(TOKEN_COLON, "期望 ':'");
+        Token lsbToken = expect(TOKEN_NUMBER, "期望位宽 LSB");
+        expect(TOKEN_RBRACKET, "期望 ']'" );
+        msb = std::stoi(msbToken.value);
+        lsb = std::stoi(lsbToken.value);
+    }
+
+    Token firstPort = expect(TOKEN_IDENTIFIER, "期望端口名");
+    std::string nodeType;
+    if (portType == TOKEN_INPUT) nodeType = "input";
+    else if (portType == TOKEN_OUTPUT) nodeType = "output";
+    else if (portType == TOKEN_REG) nodeType = "reg";
+    else if (portType == TOKEN_WIRE) nodeType = "wire";
+    else throw std::runtime_error("Parser Error: Unsupported port type");
+    auto firstNode = createNode(nodeType, firstPort.value);
+    firstNode->msb = msb;
+    firstNode->lsb = lsb;
+    portNodes.push_back(std::move(firstNode));
 
     while (check(TOKEN_COMMA)) {
         advance();
-        Token nextPort = expect(TOKEN_IDENTIFIER, "Expected port name after comma");
-        portNodes.push_back(createNode(nodeType, nextPort.value));
+        Token nextPort = expect(TOKEN_IDENTIFIER, "期望端口名");
+        auto nextNode = createNode(nodeType, nextPort.value);
+        nextNode->msb = msb;  // 假设所有端口共享位宽
+        nextNode->lsb = lsb;
+        portNodes.push_back(std::move(nextNode));
     }
 
-    expect(TOKEN_SEMICOLON, "Expected ';' after port declaration");
+    expect(TOKEN_SEMICOLON, "期望 ';' 结束端口声明");
 
     return portNodes;
 }
@@ -296,7 +327,12 @@ std::unique_ptr<ASTNode> Parser::parseUnaryExpression() {
 // 优先级最高: 字面量、变量、括号表达式
 std::unique_ptr<ASTNode> Parser::parsePrimaryExpression() {
     if (check(TOKEN_IDENTIFIER)) {
-        return parseIdentifier();
+        auto identNode = parseIdentifier();
+        // 检查是否 followed by bit select [msb:lsb]
+        if (check(TOKEN_LBRACKET)) {
+            return parseBitSelect(identNode.release());  // 转移所有权
+        }
+        return identNode;
     }
     else if (check(TOKEN_NUMBER)) {
         Token numToken = currentToken();
@@ -308,6 +344,9 @@ std::unique_ptr<ASTNode> Parser::parsePrimaryExpression() {
         auto expr = parseExpression();
         expect(TOKEN_RPAREN, "期望 ')'");
         return expr;
+    }
+    else if (check(TOKEN_LBRACE)) {
+        return parseConcatenation();
     }
     else if (check(TOKEN_LOGICAL_NOT) || check(TOKEN_NOT) || check(TOKEN_BIT_NOT)) {
         // 处理一元运算符开头的表达式，如 !c
@@ -381,12 +420,12 @@ std::unique_ptr<ASTNode> Parser::parseBitOrExpression() {
 
 // 按位与
 std::unique_ptr<ASTNode> Parser::parseBitAndExpression() {
-    auto left = parseEqualityExpression();
+    auto left = parseBitXorExpression();
 
     while (check(TOKEN_BIT_AND)) {
         Token op = currentToken();
         advance();
-        auto right = parseEqualityExpression();
+        auto right = parseBitXorExpression();
 
         auto andNode = createNode("op", "&");
         andNode->children.push_back(std::move(left));
@@ -395,4 +434,57 @@ std::unique_ptr<ASTNode> Parser::parseBitAndExpression() {
     }
 
     return left;
+}
+
+// 按位异或
+std::unique_ptr<ASTNode> Parser::parseBitXorExpression() {
+    auto left = parseEqualityExpression();
+
+    while (check(TOKEN_BIT_XOR)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseEqualityExpression();
+
+        auto xorNode = createNode("op", "^");
+        xorNode->children.push_back(std::move(left));
+        xorNode->children.push_back(std::move(right));
+        left = std::move(xorNode);
+    }
+
+    return left;
+}
+
+std::unique_ptr<ASTNode> Parser::parseBitSelect(ASTNode* base) {
+    // 解析位选择，如 a[7:4]
+    expect(TOKEN_LBRACKET, "期望 '[' 开始位选择");
+    Token msbToken = expect(TOKEN_NUMBER, "期望 MSB 数字");
+    expect(TOKEN_COLON, "期望 ':' 分隔 MSB 和 LSB");
+    Token lsbToken = expect(TOKEN_NUMBER, "期望 LSB 数字");
+    expect(TOKEN_RBRACKET, "期望 ']' 结束位选择");
+
+    auto bitSelectNode = createNode("bit_select", "");
+    bitSelectNode->msb = std::stoi(msbToken.value);
+    bitSelectNode->lsb = std::stoi(lsbToken.value);
+    bitSelectNode->children.push_back(std::unique_ptr<ASTNode>(base));  // 转移所有权
+    return bitSelectNode;
+}
+
+std::unique_ptr<ASTNode> Parser::parseConcatenation() {
+    // 解析位拼接，如 {a, b}
+    expect(TOKEN_LBRACE, "期望 '{' 开始位拼接");
+    std::vector<std::unique_ptr<ASTNode>> elements;
+
+    while (!check(TOKEN_RBRACE)) {
+        elements.push_back(parseExpression());
+        if (!check(TOKEN_RBRACE)) {
+            expect(TOKEN_COMMA, "期望 ',' 分隔拼接元素");
+        }
+    }
+    expect(TOKEN_RBRACE, "期望 '}' 结束位拼接");
+
+    auto concatNode = createNode("concat", "");
+    for (auto& elem : elements) {
+        concatNode->children.push_back(std::move(elem));
+    }
+    return concatNode;
 }

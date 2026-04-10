@@ -105,6 +105,14 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
     else if (node->type == "number") {
         return node->value; // 直接返回数字字符串
     }
+    else if (node->type == "bit_select") {
+        // 位选择：如 a[7:4]，暂时不支持，抛出异常
+        throw std::runtime_error("Unsupported: bit selection not implemented");
+    }
+    else if (node->type == "concat") {
+        // 位拼接：如 {a, b}，暂时不支持，抛出异常
+        throw std::runtime_error("Unsupported: concatenation not implemented");
+    }
     else if (node->type == "op") {
         // 操作符节点
         std::string op = node->value;
@@ -135,9 +143,57 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
                 cell.connections["A"] = operands[0];
             }
         }
+        else if (op == "+") {
+            cell.type = "add";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "-") {
+            cell.type = "sub";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "*") {
+            cell.type = "mul";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "/") {
+            cell.type = "div";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "^") {
+            cell.type = "xor";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "==") {
+            cell.type = "eq";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "<<") {
+            cell.type = "shl";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
         else {
-            // 其他操作符暂不支持
-            return "";
+            throw std::runtime_error("Unsupported operator: " + op);
         }
 
         // 生成临时输出信号

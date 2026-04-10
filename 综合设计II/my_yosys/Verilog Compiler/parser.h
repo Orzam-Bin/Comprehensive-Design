@@ -35,6 +35,11 @@ private:
     std::unique_ptr<ASTNode> parseIdentifier();
     std::unique_ptr<ASTNode> parseBitOrExpression();
     std::unique_ptr<ASTNode> parseBitAndExpression();
+    std::unique_ptr<ASTNode> parseBitXorExpression();  // 按位异或
+
+    // 新增：位选择和拼接解析
+    std::unique_ptr<ASTNode> parseBitSelect(ASTNode* base);
+    std::unique_ptr<ASTNode> parseConcatenation();
 
     // 创建节点返回 unique_ptr
     std::unique_ptr<ASTNode> createNode(const std::string& type, const std::string& value);

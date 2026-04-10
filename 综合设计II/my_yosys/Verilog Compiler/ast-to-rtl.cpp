@@ -71,6 +71,10 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
             std::string type = (cell.type == "assign") ? "$_BUF_" : ("$" + cell.type);
 
             file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
+            // 新增：输出参数
+            for (const auto& param : cell.parameters) {
+                file << "    parameter " << param.first << " " << param.second << "\n";
+            }
             for (const auto& conn : cell.connections) {
                 // 将左右值别名映射回标准的 A B Y 端口
                 std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
@@ -106,12 +110,40 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
         return node->value; // 直接返回数字字符串
     }
     else if (node->type == "bit_select") {
-        // 位选择：如 a[7:4]，暂时不支持，抛出异常
-        throw std::runtime_error("Unsupported: bit selection not implemented");
+        // 位选择：如 a[7:4]，生成 $_SLICE_ cell
+        std::string baseSig = buildExpr(node->children[0].get(), module);
+        std::string outSig = genTemp();
+        addWire(module, outSig);
+
+        RTLIL::Cell sliceCell;
+        sliceCell.type = "$_SLICE_";
+        sliceCell.connections["A"] = baseSig;
+        sliceCell.connections["Y"] = outSig;
+        sliceCell.parameters["OFFSET"] = std::to_string(node->lsb);
+        sliceCell.parameters["Y_WIDTH"] = std::to_string(node->msb - node->lsb + 1);
+        module.cells.push_back(sliceCell);
+
+        return outSig;
     }
     else if (node->type == "concat") {
-        // 位拼接：如 {a, b}，暂时不支持，抛出异常
-        throw std::runtime_error("Unsupported: concatenation not implemented");
+        // 位拼接：如 {a, b}，生成 $_CONCAT_ cell（假设两个元素）
+        if (node->children.size() == 2) {
+            std::string sigA = buildExpr(node->children[0].get(), module);
+            std::string sigB = buildExpr(node->children[1].get(), module);
+            std::string outSig = genTemp();
+            addWire(module, outSig);
+
+            RTLIL::Cell concatCell;
+            concatCell.type = "$_CONCAT_";
+            concatCell.connections["A"] = sigA;
+            concatCell.connections["B"] = sigB;
+            concatCell.connections["Y"] = outSig;
+            module.cells.push_back(concatCell);
+
+            return outSig;
+        } else {
+            throw std::runtime_error("Unsupported: concat with more than 2 elements not implemented");
+        }
     }
     else if (node->type == "op") {
         // 操作符节点

@@ -1,0 +1,5 @@
+my_yosys/Test/Single/single_test_1.v
+my_yosys/Test/Single/single_test_2.v
+my_yosys/Test/Single/single_test_3.v
+my_yosys/Test/Single/single_test_4.v
+my_yosys/Test/Single/single_test_5.v

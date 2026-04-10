@@ -16,18 +16,24 @@ void printHelp() {
     std::cout << "当前为交互模式，输入 'exit' 或 'quit' 退出" << std::endl;
     std::cout << std::endl;
     std::cout << "支持的命令格式" << std::endl;
-    std::cout << "  命令: <verilog_file.v> <mode>" << std::endl;
-	std::cout << "  命令: source <script_file.txt>" << std::endl;
     std::cout << std::endl;
-    std::cout << "  说明:" << std::endl;
-    std::cout << "    <verilog_file.v>  : 需要编译的 Verilog 文件路径" << std::endl;
-    std::cout << "    <mode>            : 编译模式" << std::endl;
-    std::cout << "                         - 'mine'  : 使用本项目的自动编译前端" << std::endl;
-    std::cout << "                         - 'yosys' : 调用原生 Yosys 编译" << std::endl;
+    std::cout << "1. 单文件处理模式:" << std::endl;
+    std::cout << "   命令: <verilog_file.v> <mode>" << std::endl;
+    std::cout << "   说明:" << std::endl;
+    std::cout << "     <verilog_file.v>  : 需要编译的单个 Verilog 文件路径（支持 .v 或 .sv 扩展名）" << std::endl;
+    std::cout << "     <mode>            : 编译模式" << std::endl;
+    std::cout << "                           - 'mine'  : 使用本项目的自动编译前端进行综合" << std::endl;
+    std::cout << "                           - 'yosys' : 调用原生 Yosys 工具进行综合" << std::endl;
+    std::cout << std::endl;
+    std::cout << "2. 批处理模式:" << std::endl;
+    std::cout << "   命令: source <script_file.txt>" << std::endl;
+    std::cout << "   说明:" << std::endl;
+    std::cout << "     <script_file.txt> : 包含多条命令的脚本文件路径，每行一条命令" << std::endl;
+    std::cout << "                         支持注释（以 # 开头）和退出命令（exit 或 quit）" << std::endl;
     std::cout << std::endl;
     std::cout << "示例命令:" << std::endl;
-    std::cout << "  命令: my_yosys> src/adder.v mine" << std::endl;
-	std::cout << "  命令: my_yosys> source Text.txt" << std::endl;
+    std::cout << "  单文件: my_yosys> src/adder.v mine" << std::endl;
+    std::cout << "  批处理: my_yosys> source batch_commands.txt" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
 

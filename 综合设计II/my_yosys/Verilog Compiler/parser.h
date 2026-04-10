@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "../Common/common.h"
 #include <vector>
 #include <string>

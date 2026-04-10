@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "../Common/common.h"  // 包含 TokenType/Token 定义
 #include <string>
 #include <vector>

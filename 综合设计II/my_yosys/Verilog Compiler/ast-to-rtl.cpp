@@ -1,4 +1,4 @@
-#include "ast-to-rtl.h"
+﻿#include "ast-to-rtl.h"
 
 RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root) {
     RTLIL::Design design;

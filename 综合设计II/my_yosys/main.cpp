@@ -1,4 +1,4 @@
-#include <iostream>
+ï»¿#include <iostream>
 #include <string>
 #include <sstream>
 #include <filesystem>
@@ -11,101 +11,101 @@
 
 void printHelp() {
     std::cout << "========================================================================================================================" << std::endl;
-    std::cout << "My Yosys Interactive shell - ×Ô¶¨Òå Verilog ×ÛºÏÓëÍø±í´¦Àí¹¤¾ß" << std::endl;
+    std::cout << "My Yosys Interactive shell - è‡ªåŠ¨ Verilog ç»¼åˆä¼˜åŒ–å·¥å…·" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
-    std::cout << "µ±Ç°Îª½»»¥Ä£Ê½£¬ÊäÈë 'exit' »ò 'quit' ÍË³ö³ÌĞò¡£" << std::endl;
+    std::cout << "å½“å‰ä¸ºäº¤äº’æ¨¡å¼ï¼Œè¾“å…¥ 'exit' æˆ– 'quit' é€€å‡º" << std::endl;
     std::cout << std::endl;
-    std::cout << "¡¾µ±Ç°¿ÉÓÃÖ¸Áî¸ñÊ½¡¿" << std::endl;
-    std::cout << "  µ¥´¦Àí£º <verilog_file.v> <mode>" << std::endl;
-	std::cout << "  Åú´¦Àí£ºsource <script_file.txt>" << std::endl;
+    std::cout << "æ”¯æŒçš„å‘½ä»¤æ ¼å¼" << std::endl;
+    std::cout << "  å‘½ä»¤: <verilog_file.v> <mode>" << std::endl;
+	std::cout << "  å‘½ä»¤: source <script_file.txt>" << std::endl;
     std::cout << std::endl;
-    std::cout << "  ËµÃ÷:" << std::endl;
-    std::cout << "    <verilog_file.v>  : ĞèÒª´¦ÀíµÄ Verilog ÎÄ¼şÂ·¾¶¡£" << std::endl;
-    std::cout << "    <mode>            : ¹¤×÷Ä£Ê½" << std::endl;
-    std::cout << "                         - 'mine'  : Ê¹ÓÃÏîÄ¿ÖĞ×Ô¶¨ÒåµÄÇ°¶ËÒıÇæ" << std::endl;
-    std::cout << "                         - 'yosys' : µ÷ÓÃºó¶ËµÄÔ­°æ Yosys ÒıÇæ" << std::endl;
+    std::cout << "  è¯´æ˜:" << std::endl;
+    std::cout << "    <verilog_file.v>  : éœ€è¦ç¼–è¯‘çš„ Verilog æ–‡ä»¶è·¯å¾„" << std::endl;
+    std::cout << "    <mode>            : ç¼–è¯‘æ¨¡å¼" << std::endl;
+    std::cout << "                         - 'mine'  : ä½¿ç”¨æœ¬é¡¹ç›®çš„è‡ªåŠ¨ç¼–è¯‘å‰ç«¯" << std::endl;
+    std::cout << "                         - 'yosys' : è°ƒç”¨åŸç”Ÿ Yosys ç¼–è¯‘" << std::endl;
     std::cout << std::endl;
-    std::cout << "¡¾Ê¾ÀıÊäÈë¡¿" << std::endl;
-    std::cout << "  µ¥´¦Àí£ºmy_yosys> src/adder.v mine" << std::endl;
-	std::cout << "  Åú´¦Àí£ºmy_yosys> source Text.txt" << std::endl;
+    std::cout << "ç¤ºä¾‹å‘½ä»¤:" << std::endl;
+    std::cout << "  å‘½ä»¤: my_yosys> src/adder.v mine" << std::endl;
+	std::cout << "  å‘½ä»¤: my_yosys> source Text.txt" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
 
 void processCommand(const std::string& verilogFile, const std::string& mode, bool forceExportIl = false) {
-    // Ïà¶ÔÂ·¾¶×Ô¶¯²¹È«
+    // è·¯å¾„è‡ªåŠ¨è¡¥å…¨
     std::string filePath = verilogFile;
     if (filePath.find('/') == std::string::npos && filePath.find('\\') == std::string::npos) {
         filePath = "./" + filePath;
     }
 
-    // ¼ì²éÎÄ¼şÀ©Õ¹Ãû
+    // æ£€æŸ¥æ–‡ä»¶æ‰©å±•å
     auto endsWith = [](const std::string& str, const std::string& suffix) {
         return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
         };
 
     if (!(endsWith(filePath, ".v") || endsWith(filePath, ".sv"))) {
-        std::cerr << "´íÎó: ÎÄ¼şÀ©Õ¹Ãû±ØĞëÊÇ .v »ò .sv " << std::endl;
+        std::cerr << "é”™è¯¯: æ–‡ä»¶æ‰©å±•åå¿…é¡»æ˜¯ .v æˆ– .sv " << std::endl;
         return;
     }
 
-    // ¼ì²éÎÄ¼şÊÇ·ñ´æÔÚ
+    // æ£€æŸ¥æ–‡ä»¶æ˜¯å¦å­˜åœ¨
     std::ifstream testFile(filePath);
     if (!testFile.is_open()) {
-        std::cerr << "´íÎó: ÎŞ·¨´ò¿ªÎÄ¼ş: " << filePath << std::endl;
+        std::cerr << "é”™è¯¯: æ— æ³•æ‰“å¼€æ–‡ä»¶: " << filePath << std::endl;
         return;
     }
     testFile.close();
 
     if (mode == "mine") {
-        std::cout << "Ê¹ÓÃ×Ô¶¨ÒåÇ°¶Ë½øĞĞ×ÛºÏ: " << filePath << std::endl;
-        // µ÷ÓÃ×Ô¶¨ÒåµÄÇ°¶Ë½øĞĞ×ÛºÏ
+        std::cout << "ä½¿ç”¨è‡ªåŠ¨å‰ç«¯ç¼–è¯‘ç»¼åˆ: " << filePath << std::endl;
+        // è°ƒç”¨è‡ªåŠ¨å‰ç«¯ç¼–è¯‘ç»¼åˆ
         Compiler verilogCompiler;
         RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath, forceExportIl);
-        // Êä³ö RTLIL Éè¼ÆĞÅÏ¢
-        std::cout << "×ÛºÏÍê³É£¬RTLIL Éè¼Æ°üº¬ " << rtlilDesign.modules.size() << " ¸öÄ£¿é¡£" << std::endl;
+        // è¾“å‡º RTLIL è®¾è®¡ä¿¡æ¯
+        std::cout << "ç»¼åˆæˆåŠŸï¼ŒRTLIL è®¾è®¡åŒ…å« " << rtlilDesign.modules.size() << " ä¸ªæ¨¡å—ã€‚" << std::endl;
     }
     else if (mode == "yosys") {
-        std::cout << "Ê¹ÓÃÔ­°æ Yosys ½øĞĞ×ÛºÏ: " << filePath << std::endl;
-        // ¸ø filePath ¼ÓÉÏË«ÒıºÅ£¬·ÀÖ¹ÃüÁîĞĞÓöµ½´ø¿Õ¸ñµÄÂ·¾¶Ê±½Ø¶ÏÃüÁî
+        std::cout << "ä½¿ç”¨åŸç”Ÿ Yosys ç¼–è¯‘ç»¼åˆ: " << filePath << std::endl;
+        // ä¸º filePath æ·»åŠ åŒå¼•å·ï¼Œé¿å…è·¯å¾„ä¸­åŒ…å«ç©ºæ ¼æ—¶å‡ºé”™
         std::string commandToRun = "yosys -p \"synth; write_verilog output.v\" \"" + filePath + "\"";
         system(commandToRun.c_str());
     }
     else {
-        std::cerr << "´íÎó£ºÎŞĞ§µÄ¹¤×÷Ä£Ê½: " << mode << std::endl;
+        std::cerr << "æ— æ•ˆçš„ç¼–è¯‘æ¨¡å¼: " << mode << std::endl;
     }
 }
 
 void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false) {
-    // È¥³ıÊäÈëÁ½¶ËµÄ¿Õ°××Ö·û
+    // å»æ‰ç”¨æˆ·è¾“å…¥çš„ç©ºç™½å­—ç¬¦
     size_t first = userInputLine.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) return; // ¿ÕĞĞÌø¹ı
+    if (first == std::string::npos) return; // å…¨éƒ¨ä¸ºç©º
     size_t last = userInputLine.find_last_not_of(" \t\r\n");
     userInputLine = userInputLine.substr(first, last - first + 1);
 
-    // ºöÂÔ×¢ÊÍĞĞ
+    // å¤„ç†æ³¨é‡Š
     if (userInputLine.empty() || userInputLine[0] == '#') return;
 
-    // ´ÓºóÍùÇ°ÕÒµÚÒ»¸ö¿Õ¸ñ
+    // ä»åå¾€å‰æ‰¾åˆ°ç¬¬ä¸€ä¸ªç©ºæ ¼
     size_t lastSpacePos = userInputLine.find_last_of(" \t");
     if (lastSpacePos == std::string::npos) {
-        std::cout << "´íÎó£ºÊäÈë¸ñÊ½²»ÍêÕû£¬ÇëÌá¹© <ÎÄ¼şÂ·¾¶> <Ä£Ê½>¡£" << std::endl;
+        std::cout << "å‘½ä»¤æ ¼å¼é”™è¯¯ï¼Œè¯·æä¾› <æ–‡ä»¶è·¯å¾„> <æ¨¡å¼>" << std::endl;
         return;
     }
 
     std::string executionMode = userInputLine.substr(lastSpacePos + 1);
     std::string targetFile = userInputLine.substr(0, lastSpacePos);
 
-    // È¥³ıÎÄ¼şÂ·¾¶Î²²¿¿ÉÄÜÁôÏÂµÄ¶àÓà¿Õ¸ñ
+    // å»æ‰æ–‡ä»¶è·¯å¾„å°¾éƒ¨çš„å¯èƒ½ç©ºæ ¼
     targetFile.erase(targetFile.find_last_not_of(" \t") + 1);
 
-    // È¥³ı mode Á½¶Ë¿ÉÄÜ´æÔÚµÄ¿Õ¸ñ
+    // å»æ‰ mode å‰åå¯èƒ½å­˜åœ¨çš„ç©ºæ ¼
     size_t modeFirst = executionMode.find_first_not_of(" \t");
     if (modeFirst != std::string::npos) {
         size_t modeLast = executionMode.find_last_not_of(" \t");
         executionMode = executionMode.substr(modeFirst, modeLast - modeFirst + 1);
     }
 
-    // È¥³ıË«ÒıºÅ
+    // å»æ‰åŒå¼•å·
     if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
         targetFile = targetFile.substr(1, targetFile.size() - 2);
     }
@@ -113,33 +113,34 @@ void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false
         executionMode = executionMode.substr(1, executionMode.size() - 2);
     }
 
-    // ==== Åú´¦ÀíÇĞ»»Âß¼­£ºÈç¹ûÊÇ source ÃüÁî ====
+    // ==== å¤„ç†å‘½ä»¤åˆ‡æ¢é€»è¾‘ï¼ŒåŒ…æ‹¬ source å‘½ä»¤ ====
+
     if (targetFile == "source" || targetFile == "run") {
-        std::cout << ">>> ¿ªÊ¼Ö´ĞĞÅú´¦Àí½Å±¾: " << executionMode << " <<<" << std::endl;
+        std::cout << ">>> å¼€å§‹æ‰§è¡Œè„šæœ¬æ–‡ä»¶: " << executionMode << " <<<" << std::endl;
         std::ifstream scriptFile(executionMode);
         if (!scriptFile.is_open()) {
-            std::cerr << "´íÎó: ÎŞ·¨´ò¿ª½Å±¾ÎÄ¼ş: " << executionMode << std::endl;
+            std::cerr << "é”™è¯¯: æ— æ³•æ‰“å¼€è„šæœ¬æ–‡ä»¶: " << executionMode << std::endl;
             return;
         }
 
         std::string scriptLine;
         while (std::getline(scriptFile, scriptLine)) {
-            // Èç¹ûÓöµ½ÍË³öÃüÁîÁ¢¼´Í£Ö¹
+            // å¦‚æœé‡åˆ°é€€å‡ºå‘½ä»¤åˆ™åœæ­¢
             if (scriptLine == "exit" || scriptLine == "quit") break;
 
-            // Ö´ĞĞ½Å±¾ÖĞµÄÃ¿Ò»ĞĞ
+            // æ‰§è¡Œè„šæœ¬ä¸­çš„æ¯ä¸€è¡Œ
             if (!scriptLine.empty() && scriptLine[0] != '#') {
                 std::cout << "\n[Script]-> " << scriptLine << std::endl;
             }
             parseAndExecuteCommand(scriptLine, true);
         }
         scriptFile.close();
-        std::cout << ">>> Åú´¦Àí½Å±¾Ö´ĞĞÍê±Ï <<<" << std::endl;
+        std::cout << ">>> è„šæœ¬æ–‡ä»¶æ‰§è¡Œå®Œæ¯• <<<" << std::endl;
         return;
     }
 
     if (targetFile.empty() || executionMode.empty()) {
-        std::cout << "´íÎó£ºÊäÈë¸ñÊ½²»ÍêÕû£¬ÇëÌá¹© <ÎÄ¼şÂ·¾¶> <Ä£Ê½>¡£" << std::endl;
+        std::cout << "å‘½ä»¤æ ¼å¼é”™è¯¯ï¼Œè¯·æä¾› <æ–‡ä»¶è·¯å¾„> <æ¨¡å¼>" << std::endl;
         return;
     }
 
@@ -154,7 +155,7 @@ void runInteractiveShell() {
         std::cout << "my_yosys> ";
         if (!std::getline(std::cin, userInputLine)) break;
 
-        // ¼ì²éÍË³öÖ¸Áî
+        // æ£€æŸ¥é€€å‡ºå‘½ä»¤
         std::string checkStr = userInputLine;
         size_t f = checkStr.find_first_not_of(" \t");
         if (f != std::string::npos) {
@@ -170,16 +171,16 @@ void runInteractiveShell() {
 
 int main(int argc, char* argv[]) {
     if (argc == 1) {
-        // Ë«»÷»òÎŞ²ÎÊıÔËĞĞÖ±½Ó½øÈë½»»¥Ä£Ê½
+        // åŒå‡»æ— å‚æ•°æ—¶ç›´æ¥è¿›å…¥äº¤äº’æ¨¡å¼
         runInteractiveShell();
     }
     else if (argc == 3) {
-        // ´«ÈëÁËÎÄ¼şºÍÄ£Ê½£¬Ö´ĞĞµ¥´ÎÅú´¦Àí
+        // å‘½ä»¤è¡Œå‚æ•°æ–‡ä»¶å’Œæ¨¡å¼æ—¶æ‰§è¡Œçš„å‘½ä»¤
         processCommand(argv[1], argv[2]);
     }
     else {
-        // ²ÎÊıÊıÁ¿²»ÕıÈ·
-        std::cerr << "´íÎó: ²ÎÊıÊıÁ¿²»ÕıÈ·¡£Åú´¦ÀíÓÃ·¨: " << argv[0] << " <verilog_file.v> <mode>" << std::endl;
+        // å‚æ•°ä¸æ­£ç¡®
+        std::cerr << "é”™è¯¯: å‚æ•°ä¸æ­£ç¡®ï¼Œä½¿ç”¨æ–¹æ³•: " << argv[0] << " <verilog_file.v> <mode>" << std::endl;
         return 1;
     }
 

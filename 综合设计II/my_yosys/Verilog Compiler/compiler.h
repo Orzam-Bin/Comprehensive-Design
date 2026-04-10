@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "lexer.h"
 #include "parser.h"
 #include "ast-to-rtl.h"

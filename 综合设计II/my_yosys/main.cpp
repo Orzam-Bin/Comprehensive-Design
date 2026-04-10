@@ -40,8 +40,8 @@ void printHelp() {
 void processCommand(const std::string& verilogFile, const std::string& mode, bool forceExportIl = false) {
     // 路径自动补全
     std::string filePath = verilogFile;
-    if (filePath.find('/') == std::string::npos && filePath.find('\\') == std::string::npos) {
-        filePath = "./" + filePath;
+    if (filePath.find(':') == std::string::npos) {
+        filePath = "../" + filePath;
     }
 
     // 检查文件扩展名
@@ -93,39 +93,66 @@ void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false
 
     // 从后往前找到第一个空格
     size_t lastSpacePos = userInputLine.find_last_of(" \t");
+    std::string targetFile;
+    std::string executionMode;
     if (lastSpacePos == std::string::npos) {
-        std::cout << "命令格式错误，请提供 <文件路径> <模式>" << std::endl;
-        return;
+        if (isScriptMode) {
+            // 批处理模式下，如果没有空格，假设文件路径，mode 默认为 "mine"
+            targetFile = userInputLine;
+            executionMode = "mine";
+        } else {
+            std::cout << "命令格式错误，请提供 <文件路径> <模式>" << std::endl;
+            return;
+        }
+    } else {
+        executionMode = userInputLine.substr(lastSpacePos + 1);
+        targetFile = userInputLine.substr(0, lastSpacePos);
+
+        // 去掉文件路径尾部的可能空格
+        targetFile.erase(targetFile.find_last_not_of(" \t") + 1);
+
+        // 去掉 mode 前后可能存在的空格
+        size_t modeFirst = executionMode.find_first_not_of(" \t");
+        if (modeFirst != std::string::npos) {
+            size_t modeLast = executionMode.find_last_not_of(" \t");
+            executionMode = executionMode.substr(modeFirst, modeLast - modeFirst + 1);
+        }
+
+        // 去掉双引号
+        if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
+            targetFile = targetFile.substr(1, targetFile.size() - 2);
+        }
+        if (executionMode.size() >= 2 && executionMode.front() == '"' && executionMode.back() == '"') {
+            executionMode = executionMode.substr(1, executionMode.size() - 2);
+        }
     }
 
-    std::string executionMode = userInputLine.substr(lastSpacePos + 1);
-    std::string targetFile = userInputLine.substr(0, lastSpacePos);
-
-    // 去掉文件路径尾部的可能空格
-    targetFile.erase(targetFile.find_last_not_of(" \t") + 1);
-
-    // 去掉 mode 前后可能存在的空格
-    size_t modeFirst = executionMode.find_first_not_of(" \t");
-    if (modeFirst != std::string::npos) {
-        size_t modeLast = executionMode.find_last_not_of(" \t");
-        executionMode = executionMode.substr(modeFirst, modeLast - modeFirst + 1);
-    }
-
-    // 去掉双引号
-    if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
-        targetFile = targetFile.substr(1, targetFile.size() - 2);
-    }
-    if (executionMode.size() >= 2 && executionMode.front() == '"' && executionMode.back() == '"') {
-        executionMode = executionMode.substr(1, executionMode.size() - 2);
+    // 对于批处理默认 mode，也处理空格和引号
+    if (isScriptMode && lastSpacePos == std::string::npos) {
+        // 去掉 targetFile 的空格和引号
+        size_t first = targetFile.find_first_not_of(" \t");
+        if (first != std::string::npos) {
+            size_t last = targetFile.find_last_not_of(" \t");
+            targetFile = targetFile.substr(first, last - first + 1);
+        }
+        if (targetFile.size() >= 2 && targetFile.front() == '"' && targetFile.back() == '"') {
+            targetFile = targetFile.substr(1, targetFile.size() - 2);
+        }
     }
 
     // ==== 处理命令切换逻辑，包括 source 命令 ====
 
     if (targetFile == "source" || targetFile == "run") {
-        std::cout << ">>> 开始执行脚本文件: " << executionMode << " <<<" << std::endl;
-        std::ifstream scriptFile(executionMode);
+        // 路径自动补全
+        std::string scriptPath = executionMode;
+        if (scriptPath.find('/') == std::string::npos && scriptPath.find('\\') == std::string::npos) {
+            scriptPath = "./" + scriptPath;
+        }
+
+        std::cout << ">>> 开始执行脚本文件: " << scriptPath << " <<<" << std::endl;
+        std::ifstream scriptFile(scriptPath);
         if (!scriptFile.is_open()) {
-            std::cerr << "错误: 无法打开脚本文件: " << executionMode << std::endl;
+            std::cerr << "错误: 无法打开脚本文件: " << scriptPath << std::endl;
             return;
         }
 
@@ -137,8 +164,12 @@ void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false
             // 执行脚本中的每一行
             if (!scriptLine.empty() && scriptLine[0] != '#') {
                 std::cout << "\n[Script]-> " << scriptLine << std::endl;
+                try {
+                    parseAndExecuteCommand(scriptLine, true);
+                } catch (const std::exception& e) {
+                    std::cerr << "脚本行执行错误: " << e.what() << std::endl;
+                }
             }
-            parseAndExecuteCommand(scriptLine, true);
         }
         scriptFile.close();
         std::cout << ">>> 脚本文件执行完毕 <<<" << std::endl;

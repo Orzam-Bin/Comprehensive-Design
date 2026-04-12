@@ -1,5 +1,6 @@
 ﻿#include "compiler.h"
 #include <iostream>
+#include "ast-to-dot.h"
 
 static void printAST(ASTNode* node, int depth = 0) {
     if (!node) return;
@@ -68,6 +69,8 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl)
         }
 
         bool shouldExportIl = forceExportIl;
+        bool shouldExportDot = false;
+
         if (!forceExportIl) {
             std::cout << "\n是否生成 IL 文件? (y/n): ";
             char choice;
@@ -75,10 +78,19 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl)
             if (choice == 'y' || choice == 'Y') {
                 shouldExportIl = true;
             }
+
+            std::cout << "是否同时生成 .dot 可视化文件? (y/n): ";
+            std::cin >> choice;
+            if (choice == 'y' || choice == 'Y') {
+                shouldExportDot = true;
+            }
         }
         if (shouldExportIl) {
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
             astToRtl.exportToIL(design, ilFilename);
+            if (shouldExportDot) {
+                AstToDot::exportToDot(design, ilFilename);
+            }
         }
         return design;
     }

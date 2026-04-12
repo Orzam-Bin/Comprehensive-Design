@@ -12,7 +12,6 @@ class AstToRtl {
 public:
     RTLIL::Design convert(std::unique_ptr<ASTNode> rootNode);
     void exportToIL(const RTLIL::Design& design, const std::string& filename);
-    void exportToDot(const RTLIL::Design& design, const std::string& filename);
 
 private:
     int tempCounter = 0;

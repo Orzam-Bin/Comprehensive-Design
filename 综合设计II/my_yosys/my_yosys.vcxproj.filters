@@ -69,6 +69,9 @@
     <ClCompile Include="main.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="Verilog Compiler\ast-to-dot.cpp">
+      <Filter>源文件\Verilog Compiler</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Netlist Plotter\net.h">
@@ -101,6 +104,9 @@
     <ClInclude Include="Common\common.h">
       <Filter>头文件\Common</Filter>
     </ClInclude>
+    <ClInclude Include="Verilog Compiler\ast-to-dot.h">
+      <Filter>头文件\Verilog Compiler</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Text Include="Test\Batch\batch_test.txt">
@@ -123,5 +129,6 @@
     <None Include="Test\Single\single_test_5.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
+    <None Include="..\..\README.md" />
   </ItemGroup>
 </Project>

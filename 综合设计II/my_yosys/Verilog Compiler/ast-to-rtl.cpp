@@ -31,15 +31,22 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root) {
 }
 
 void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filename) {
-    const std::string outputDir = "Output";
+    const std::string outputRoot = "Output";
+    const std::string ilSub = "IL";
+    const std::string ilDir = outputRoot + "/" + ilSub;
 
-    // 确保 output 目录存在
-    if (_mkdir(outputDir.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "导出失败: 无法创建输出目录 " << outputDir << std::endl;
+    // 确保 output 根目录存在
+    if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST) {
+        std::cerr << "导出失败: 无法创建输出目录 " << outputRoot << std::endl;
+        return;
+    }
+    // 确保 IL 子目录存在
+    if (_mkdir(ilDir.c_str()) != 0 && errno != EEXIST) {
+        std::cerr << "导出失败: 无法创建 IL 子目录 " << ilDir << std::endl;
         return;
     }
 
-    // 仅保留文件名（去路径、去扩展名），统一输出到 output/*.il
+    // 仅保留文件名（去路径、去扩展名），统一输出到 Output/IL/*.il
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos) {
@@ -50,7 +57,7 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
         baseName = baseName.substr(0, dotPos);
     }
 
-    std::string outputPath = outputDir + "/" + baseName + ".il";
+    std::string outputPath = ilDir + "/" + baseName + ".il";
 
     std::ofstream file(outputPath);
     if (!file.is_open()) {
@@ -89,134 +96,6 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
 
     file.close();
     std::cout << "-> 成功生成 Yosys 兼容网表: " << outputPath << std::endl;
-}
-
-void AstToRtl::exportToDot(const RTLIL::Design& design, const std::string& filename) {
-    const std::string outputDir = "Output";
-
-    // 确保 output 目录存在
-    if (_mkdir(outputDir.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "导出失败: 无法创建输出目录 " << outputDir << std::endl;
-        return;
-    }
-
-    // 基名处理（去路径和扩展名）
-    std::string baseName = filename;
-    size_t slashPos = baseName.find_last_of("/\\");
-    if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
-    size_t dotPos = baseName.find_last_of('.');
-    if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
-
-    std::string outputPath = outputDir + "/" + baseName + ".dot";
-    std::ofstream file(outputPath);
-    if (!file.is_open()) {
-        std::cerr << "导出失败: 无法创建文件 " << outputPath << std::endl;
-        return;
-    }
-
-    // 简单的 label 转义
-    auto escapeLabel = [](const std::string& s) {
-        std::string out;
-        out.reserve(s.size());
-        for (char c : s) {
-            if (c == '"') out += "\\\"";
-            else if (c == '\\') out += '\\', out += '\\'; // 双写反斜杠，避免混淆
-            else out += c;
-        }
-        return out;
-        };
-
-    file << "digraph G {\n";
-    file << "  rankdir=LR;\n";
-    file << "  node [fontname=\"Helvetica\"];\n";
-
-    int moduleIdx = 0;
-    for (const auto& mod : design.modules) {
-        file << "  subgraph cluster_" << moduleIdx << " {\n";
-        file << "    label=\"" << escapeLabel(mod.name) << "\";\n";
-        file << "    color=black;\n";
-
-        // 创建 signal 节点 map（信号名 -> 节点id）
-        std::unordered_map<std::string, std::string> sigNode;
-        int wireIdx = 0;
-        for (const auto& w : mod.wires) {
-            std::string nodeId = "m" + std::to_string(moduleIdx) + "_w" + std::to_string(wireIdx++);
-            sigNode[w.name] = nodeId;
-            file << "    " << nodeId << " [label=\"" << escapeLabel(w.name) << "\", shape=oval];\n";
-        }
-
-        // cells 节点
-        int cellIdx = 0;
-        for (const auto& cell : mod.cells) {
-            std::string cellId = "m" + std::to_string(moduleIdx) + "_c" + std::to_string(cellIdx);
-            // 构造 cell 标签：类型 + 参数
-            std::ostringstream lbl;
-            lbl << cell.type;
-            if (!cell.parameters.empty()) {
-                lbl << "\\n";
-                bool first = true;
-                for (const auto& p : cell.parameters) {
-                    if (!first) lbl << ", ";
-                    lbl << p.first << "=" << p.second;
-                    first = false;
-                }
-            }
-            file << "    " << cellId << " [label=\"" << escapeLabel(lbl.str()) << "\", shape=box];\n";
-
-            // 连接：决定端口是输入还是输出
-            for (const auto& conn : cell.connections) {
-                std::string port = conn.first;
-                std::string sig = conn.second;
-
-                // 若信号是数字常量，单独创建 const 节点
-                std::string sigNodeId;
-                if (isPureNumber(sig)) {
-                    std::string constId = "m" + std::to_string(moduleIdx) + "_const_" + sig;
-                    // 去掉可能重复定义（检查 map）
-                    if (sigNode.find(constId) == sigNode.end()) {
-                        // 将 constId 放入 sigNode map 以避免重复输出
-                        sigNode[constId] = constId;
-                        file << "    " << constId << " [label=\"" << escapeLabel(sig) << "\", shape=diamond];\n";
-                    }
-                    sigNodeId = constId;
-                }
-                else {
-                    // 如果没有预先注册该 signal（例如临时信号），创建节点
-                    auto it = sigNode.find(sig);
-                    if (it == sigNode.end()) {
-                        std::string genId = "m" + std::to_string(moduleIdx) + "_s_" + std::to_string((int)sigNode.size());
-                        sigNode[sig] = genId;
-                        file << "    " << genId << " [label=\"" << escapeLabel(sig) << "\", shape=oval];\n";
-                        sigNodeId = genId;
-                    }
-                    else {
-                        sigNodeId = it->second;
-                    }
-                }
-
-                // 端口映射规则：将 "Y" / "lhs" 视作 cell 输出，其它视作输入
-                bool isOutput = false;
-                if (port == "Y" || port == "\\Y" || port == "lhs") isOutput = true;
-                // 也把常见 rhs 映射为输入
-                if (isOutput) {
-                    file << "    " << cellId << " -> " << sigNodeId << " [label=\"" << escapeLabel(port) << "\"];\n";
-                }
-                else {
-                    file << "    " << sigNodeId << " -> " << cellId << " [label=\"" << escapeLabel(port) << "\"];\n";
-                }
-            }
-
-            ++cellIdx;
-        }
-
-        file << "  }\n"; // end subgraph
-        ++moduleIdx;
-    }
-
-    file << "}\n";
-    file.close();
-
-    std::cout << "-> 成功生成 .dot 文件: " << outputPath << std::endl;
 }
 
 std::string AstToRtl::genTemp() {

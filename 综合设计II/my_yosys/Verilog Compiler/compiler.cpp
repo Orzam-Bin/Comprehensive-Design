@@ -31,7 +31,7 @@ static void printDesign(const RTLIL::Design& design) {
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl) {
+RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl, bool forceExportDot) {
     try {
         const bool quietMode = forceExportIl;
 
@@ -69,9 +69,9 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl)
         }
 
         bool shouldExportIl = forceExportIl;
-        bool shouldExportDot = false;
+        bool shouldExportDot = forceExportDot;
 
-        if (!forceExportIl) {
+        if (!forceExportIl && !forceExportDot) {
             std::cout << "\n是否生成 IL 文件? (y/n): ";
             char choice;
             std::cin >> choice;

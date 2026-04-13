@@ -66,7 +66,7 @@ void processCommand(const std::string& verilogFile, const std::string& mode, boo
         std::cout << "使用自动前端编译综合: " << filePath << std::endl;
         // 调用自动前端编译综合
         Compiler verilogCompiler;
-        RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath, forceExportIl);
+        RTLIL::Design rtlilDesign = verilogCompiler.compile(filePath, forceExportIl, forceExportIl);
         // 输出 RTLIL 设计信息
         std::cout << "综合成功，RTLIL 设计包含 " << rtlilDesign.modules.size() << " 个模块。" << std::endl;
     }

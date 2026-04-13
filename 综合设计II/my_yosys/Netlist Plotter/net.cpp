@@ -8,17 +8,31 @@
 
 void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & filename) {
     const std::string outputRoot = "Output";
-    const std::string dotSub = "DOT";
-    const std::string dotDir = outputRoot + "/" + dotSub;
+    const std::string netSub = "Net";
+    const std::string dotSub = "Dot";
+    const std::string pngSub = "Png";
+    const std::string netDir = outputRoot + "/" + netSub;
+    const std::string dotDir = netDir + "/" + dotSub;
+    const std::string pngDir = netDir + "/" + pngSub;
 
     // 确保 output 目录存在
     if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST) {
         std::cerr << "错误: 无法创建目录 " << outputRoot << std::endl;
         return;
     }
-    // 确保 DOT 子目录存在
+    // 确保 Net 目录存在
+    if (_mkdir(netDir.c_str()) != 0 && errno != EEXIST) {
+        std::cerr << "错误: 无法创建 Net 目录 " << netDir << std::endl;
+        return;
+    }
+    // 确保 Dot 子目录存在
     if (_mkdir(dotDir.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "错误: 无法创建 DOT 子目录 " << dotDir << std::endl;
+        std::cerr << "错误: 无法创建 Dot 子目录 " << dotDir << std::endl;
+        return;
+    }
+    // 确保 Png 子目录存在
+    if (_mkdir(pngDir.c_str()) != 0 && errno != EEXIST) {
+        std::cerr << "错误: 无法创建 Png 子目录 " << pngDir << std::endl;
         return;
     }
 
@@ -91,7 +105,7 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
             std::ostringstream lbl;
             lbl << cell.type;
             if (!cell.parameters.empty()) {
-                lbl << "\\n";
+                lbl << "\n";
                 bool first = true;
                 for (const auto& p : cell.parameters) {
                     if (!first) lbl << ", ";
@@ -130,7 +144,7 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
                 }
 
                 std::string portStripped = stripLeadingBackslash(port);
-                bool isOutput = (portStripped == "Y" || portStripped == "lhs");
+                bool isOutput = (portStripped == "Y" || portStripped == "lhs" || portStripped == "Q");
 
                 if (isOutput) {
                     file << "    " << cellId << " -> " << sigNodeId << " [label=\"" << escapeLabel(portStripped) << "\"];\n";
@@ -151,4 +165,20 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     file.close();
 
     std::cout << "-> 成功导出 .dot 文件: " << outputPath << std::endl;
+
+    // 生成 PNG 文件
+    std::string pngFilename = pngDir + "/" + baseName + ".png";
+    std::string dotCommand = "dot -Tpng \"" + outputPath + "\" -o \"" + pngFilename + "\"";
+    // 先检查 dot 命令是否存在
+    int checkResult = system("where dot >nul 2>&1");
+    if (checkResult == 0) {
+        int result = system(dotCommand.c_str());
+        if (result == 0) {
+            std::cout << "-> 成功生成 PNG 文件: " << pngFilename << std::endl;
+        } else {
+            std::cerr << "错误: PNG 生成失败。" << std::endl;
+        }
+    } else {
+        std::cerr << "警告: Graphviz 未安装或不在 PATH 中，跳过 PNG 生成。请检查 PATH 设置。" << std::endl;
+    }
 }

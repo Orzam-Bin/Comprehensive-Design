@@ -46,6 +46,18 @@
     <Filter Include="资源文件\Test\Batch">
       <UniqueIdentifier>{e7758a02-1837-4180-ba0d-3ae5644ef4e7}</UniqueIdentifier>
     </Filter>
+    <Filter Include="资源文件\Output\IL">
+      <UniqueIdentifier>{7ba9457a-37b0-4533-861b-54542de9bd8c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Output\Net">
+      <UniqueIdentifier>{ef02ee93-8e0b-4485-bbc6-26496ebe839f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Output\Net\Dot">
+      <UniqueIdentifier>{faa744b1-f745-4a0b-9304-16f77e2cf93e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Output\Net\Png">
+      <UniqueIdentifier>{ebea8436-5075-4a07-b897-d17de9f0f617}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Yosys Optimization\opt.cpp">
@@ -68,9 +80,6 @@
     </ClCompile>
     <ClCompile Include="main.cpp">
       <Filter>源文件</Filter>
-    </ClCompile>
-    <ClCompile Include="Verilog Compiler\ast-to-dot.cpp">
-      <Filter>源文件\Verilog Compiler</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -104,9 +113,6 @@
     <ClInclude Include="Common\common.h">
       <Filter>头文件\Common</Filter>
     </ClInclude>
-    <ClInclude Include="Verilog Compiler\ast-to-dot.h">
-      <Filter>头文件\Verilog Compiler</Filter>
-    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Text Include="Test\Batch\batch_test.txt">
@@ -130,5 +136,55 @@
       <Filter>资源文件\Test\Single</Filter>
     </None>
     <None Include="..\..\README.md" />
+    <None Include="Output\IL\single_test_1.il">
+      <Filter>资源文件\Output\IL</Filter>
+    </None>
+    <None Include="Output\IL\single_test_2.il">
+      <Filter>资源文件\Output\IL</Filter>
+    </None>
+    <None Include="Output\IL\single_test_3.il">
+      <Filter>资源文件\Output\IL</Filter>
+    </None>
+    <None Include="Output\IL\single_test_4.il">
+      <Filter>资源文件\Output\IL</Filter>
+    </None>
+    <None Include="Output\IL\single_test_5.il">
+      <Filter>资源文件\Output\IL</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_1.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_2.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_3.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_4.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_5.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\电路网表图绘制.docx">
+      <Filter>资源文件</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Output\Net\Png\single_test_1.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
+    <Image Include="Output\Net\Png\single_test_2.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
+    <Image Include="Output\Net\Png\single_test_3.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
+    <Image Include="Output\Net\Png\single_test_4.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
+    <Image Include="Output\Net\Png\single_test_5.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
   </ItemGroup>
 </Project>

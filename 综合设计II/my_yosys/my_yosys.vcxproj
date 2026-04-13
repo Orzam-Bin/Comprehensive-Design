@@ -125,7 +125,6 @@
   <ItemGroup>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Netlist Plotter\net.cpp" />
-    <ClCompile Include="Verilog Compiler\ast-to-dot.cpp" />
     <ClCompile Include="Verilog Compiler\ast-to-rtl.cpp" />
     <ClCompile Include="Verilog Compiler\compiler.cpp" />
     <ClCompile Include="Verilog Compiler\lexer.cpp" />
@@ -138,7 +137,6 @@
     <ClInclude Include="Common\rtlil.h" />
     <ClInclude Include="Common\token.h" />
     <ClInclude Include="Netlist Plotter\net.h" />
-    <ClInclude Include="Verilog Compiler\ast-to-dot.h" />
     <ClInclude Include="Verilog Compiler\ast-to-rtl.h" />
     <ClInclude Include="Verilog Compiler\compiler.h" />
     <ClInclude Include="Verilog Compiler\lexer.h" />

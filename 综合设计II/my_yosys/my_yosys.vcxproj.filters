@@ -169,6 +169,13 @@
     <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\电路网表图绘制.docx">
       <Filter>资源文件</Filter>
     </None>
+    <None Include="Test\Single\single_test_6.v">
+      <Filter>资源文件\Test\Single</Filter>
+    </None>
+    <None Include="Output\Net\Dot\single_test_6.dot">
+      <Filter>资源文件\Output\Net\Dot</Filter>
+    </None>
+    <None Include=".gitignore" />
   </ItemGroup>
   <ItemGroup>
     <Image Include="Output\Net\Png\single_test_1.png">
@@ -184,6 +191,9 @@
       <Filter>资源文件\Output\Net\Png</Filter>
     </Image>
     <Image Include="Output\Net\Png\single_test_5.png">
+      <Filter>资源文件\Output\Net\Png</Filter>
+    </Image>
+    <Image Include="Output\Net\Png\single_test_6.png">
       <Filter>资源文件\Output\Net\Png</Filter>
     </Image>
   </ItemGroup>

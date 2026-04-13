@@ -227,8 +227,50 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
                 cell.connections["B"] = operands[1];
             }
         }
+        else if (op == "!=") {
+            cell.type = "ne";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == ">") {
+            cell.type = "gt";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "<") {
+            cell.type = "lt";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == ">=") {
+            cell.type = "ge";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "<=") {
+            cell.type = "le";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
         else if (op == "<<") {
             cell.type = "shl";
+            if (operands.size() >= 2) {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == ">>") {
+            cell.type = "shr";
             if (operands.size() >= 2) {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];

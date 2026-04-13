@@ -216,19 +216,37 @@ std::unique_ptr<ASTNode> Parser::parseAndExpression() {
     return left;
 }
 
-// 优先级: == (Equality)
+// 优先级: == != (Equality)
 std::unique_ptr<ASTNode> Parser::parseEqualityExpression() {
-    auto left = parseShiftExpression();
+    auto left = parseRelationalExpression();
 
-    while (check(TOKEN_EQ_EQ)) {
+    while (check(TOKEN_EQ_EQ) || check(TOKEN_NOT_EQ)) {
         Token op = currentToken();
         advance();
-        auto right = parseShiftExpression();
+        auto right = parseRelationalExpression();
 
         auto eqNode = createNode("op", op.value);
         eqNode->children.push_back(std::move(left));
         eqNode->children.push_back(std::move(right));
         left = std::move(eqNode);
+    }
+
+    return left;
+}
+
+// 优先级: 关系运算符 > < >= <=
+std::unique_ptr<ASTNode> Parser::parseRelationalExpression() {
+    auto left = parseShiftExpression();
+
+    while (check(TOKEN_GT) || check(TOKEN_LT) || check(TOKEN_GE) || check(TOKEN_LE)) {
+        Token op = currentToken();
+        advance();
+        auto right = parseShiftExpression();
+
+        auto relNode = createNode("op", op.value);
+        relNode->children.push_back(std::move(left));
+        relNode->children.push_back(std::move(right));
+        left = std::move(relNode);
     }
 
     return left;
@@ -270,11 +288,11 @@ std::unique_ptr<ASTNode> Parser::parseAdditiveExpression() {
     return left;
 }
 
-// 优先级: * (Multiplicative)
+// 优先级: * / (Multiplicative)
 std::unique_ptr<ASTNode> Parser::parseMultiplicativeExpression() {
     auto left = parseUnaryExpression();
 
-    while (check(TOKEN_MUL)) {
+    while (check(TOKEN_MUL) || check(TOKEN_DIV)) {
         Token op = currentToken();
         advance();
         auto right = parseUnaryExpression();
@@ -311,7 +329,7 @@ std::unique_ptr<ASTNode> Parser::parseUnaryExpression() {
         return notNode;
     }
 
-    if (check(TOKEN_XOR)) {
+    if (check(TOKEN_XOR) || check(TOKEN_BIT_XOR)) {
         Token op = currentToken();
         advance();
         auto operand = parseUnaryExpression();

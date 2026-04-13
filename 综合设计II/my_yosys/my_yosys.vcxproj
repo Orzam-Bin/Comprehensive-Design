@@ -149,32 +149,15 @@
   <ItemGroup>
     <None Include="..\..\README.md" />
     <None Include=".gitignore" />
+    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\show.dot" />
+    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\test1.v" />
     <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\电路网表图绘制.docx" />
-    <None Include="Output\IL\single_test_1.il" />
-    <None Include="Output\IL\single_test_2.il" />
-    <None Include="Output\IL\single_test_3.il" />
-    <None Include="Output\IL\single_test_4.il" />
-    <None Include="Output\IL\single_test_5.il" />
-    <None Include="Output\Net\Dot\single_test_1.dot" />
-    <None Include="Output\Net\Dot\single_test_2.dot" />
-    <None Include="Output\Net\Dot\single_test_3.dot" />
-    <None Include="Output\Net\Dot\single_test_4.dot" />
-    <None Include="Output\Net\Dot\single_test_5.dot" />
-    <None Include="Output\Net\Dot\single_test_6.dot" />
     <None Include="Test\Single\single_test_1.v" />
     <None Include="Test\Single\single_test_2.v" />
     <None Include="Test\Single\single_test_3.v" />
     <None Include="Test\Single\single_test_4.v" />
     <None Include="Test\Single\single_test_5.v" />
     <None Include="Test\Single\single_test_6.v" />
-  </ItemGroup>
-  <ItemGroup>
-    <Image Include="Output\Net\Png\single_test_1.png" />
-    <Image Include="Output\Net\Png\single_test_2.png" />
-    <Image Include="Output\Net\Png\single_test_3.png" />
-    <Image Include="Output\Net\Png\single_test_4.png" />
-    <Image Include="Output\Net\Png\single_test_5.png" />
-    <Image Include="Output\Net\Png\single_test_6.png" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

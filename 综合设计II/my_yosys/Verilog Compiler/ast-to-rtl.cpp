@@ -185,6 +185,13 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
                 cell.connections["A"] = operands[0];
             }
         }
+        else if (op == "~") {
+            // 新增：按位取反（单目运算）支持
+            cell.type = "not";
+            if (operands.size() >= 1) {
+                cell.connections["A"] = operands[0];
+            }
+        }
         else if (op == "+") {
             cell.type = "add";
             if (operands.size() >= 2) {
@@ -214,10 +221,18 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
             }
         }
         else if (op == "^") {
-            cell.type = "xor";
-            if (operands.size() >= 2) {
+            // 支持二元异或以及一元归约异或的兼容处理
+            if (operands.size() == 1) {
+                // 归约异或（single operand）：使用名为 "redxor" 的单端口单元表示归约
+                cell.type = "redxor";
                 cell.connections["A"] = operands[0];
-                cell.connections["B"] = operands[1];
+            }
+            else {
+                cell.type = "xor";
+                if (operands.size() >= 2) {
+                    cell.connections["A"] = operands[0];
+                    cell.connections["B"] = operands[1];
+                }
             }
         }
         else if (op == "==") {

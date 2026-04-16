@@ -153,11 +153,18 @@
     <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\test1.v" />
     <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\电路网表图绘制.docx" />
     <None Include="Test\Single\single_test_1.v" />
+    <None Include="Test\Single\single_test_10.v" />
+    <None Include="Test\Single\single_test_11.v" />
+    <None Include="Test\Single\single_test_12.v" />
+    <None Include="Test\Single\single_test_13.v" />
     <None Include="Test\Single\single_test_2.v" />
     <None Include="Test\Single\single_test_3.v" />
     <None Include="Test\Single\single_test_4.v" />
     <None Include="Test\Single\single_test_5.v" />
     <None Include="Test\Single\single_test_6.v" />
+    <None Include="Test\Single\single_test_7.v" />
+    <None Include="Test\Single\single_test_8.v" />
+    <None Include="Test\Single\single_test_9.v" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

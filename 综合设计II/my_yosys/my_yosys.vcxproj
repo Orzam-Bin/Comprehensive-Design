@@ -149,9 +149,6 @@
   <ItemGroup>
     <None Include="..\..\README.md" />
     <None Include=".gitignore" />
-    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\show.dot" />
-    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\test1.v" />
-    <None Include="D:\Course\综合设计II\综设2参考资料\4_电路网表图绘制\电路网表图绘制\电路网表图绘制.docx" />
     <None Include="Test\Single\single_test_1.v" />
     <None Include="Test\Single\single_test_10.v" />
     <None Include="Test\Single\single_test_11.v" />

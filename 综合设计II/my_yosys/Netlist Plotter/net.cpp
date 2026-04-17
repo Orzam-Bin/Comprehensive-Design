@@ -39,6 +39,11 @@ static bool isPureNumber(const std::string& str) {
     return true;
 }
 
+static bool isConstLiteral(const std::string& str) {
+    if (isPureNumber(str)) return true;
+    return str.find('"') != std::string::npos ? false : (str.find('\'') != std::string::npos);
+}
+
 static bool isInternalTempWire(const std::string& s) {
     return s.size() >= 4 && s.find("tmp_") != std::string::npos;
 }
@@ -62,6 +67,7 @@ static bool isOutputPortName(const std::string& p) {
 }
 
 static int getPortIndex(const std::string& p) {
+    if (p == "rhs") return 8;
     if (p == "A") return 8;
     if (p == "B") return 9;
     if (p == "Y" || p == "lhs") return 10;
@@ -71,6 +77,7 @@ static int getPortIndex(const std::string& p) {
 
 static std::string cellDisplayType(const std::string& t) {
     if (t.empty()) return t;
+    if (t == "assign") return "$_BUF_";
     if (t[0] == '$') return t;
     return "$" + t;
 }
@@ -141,7 +148,7 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
         if (cell.type == "assign") {
             auto itL = cell.connections.find("lhs");
             auto itR = cell.connections.find("rhs");
-            if (itL != cell.connections.end() && itR != cell.connections.end()) {
+            if (itL != cell.connections.end() && itR != cell.connections.end() && isInternalTempWire(itR->second)) {
                 alias[itR->second] = itL->second;
             }
         }
@@ -159,7 +166,14 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     // 3) 收集逻辑单元
     std::vector<const RTLIL::Cell*> logicCells;
     for (const auto& cell : mod.cells) {
-        if (cell.type != "assign") logicCells.push_back(&cell);
+        // 仅隐藏“临时信号 -> lhs”的 assign，其余 assign 作为缓冲单元保留
+        if (cell.type == "assign") {
+            auto itR = cell.connections.find("rhs");
+            if (itR != cell.connections.end() && isInternalTempWire(itR->second)) {
+                continue;
+            }
+        }
+        logicCells.push_back(&cell);
     }
 
     std::unordered_map<const RTLIL::Cell*, int> cellOrigNo;
@@ -236,7 +250,7 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
 
         bool internalLike = (producedSignals.find(sig) != producedSignals.end() &&
                              consumedSignals.find(sig) != consumedSignals.end());
-        std::string shape = (isPureNumber(clean) || internalLike) ? "diamond" : "octagon";
+        std::string shape = (isConstLiteral(clean) || internalLike) ? "diamond" : "octagon";
         file << id << " [ shape=" << shape
              << ", label=\"" << escapeLabel(clean) << "\", color=\"black\", fontcolor=\"black\"];\n";
     }
@@ -249,7 +263,7 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
         std::string id = "n" + std::to_string(nIdx++);
         sigNodeId[sig] = id;
         std::string clean = stripLeadingBackslash(sig);
-        std::string shape = isPureNumber(clean) ? "diamond" : "octagon";
+        std::string shape = isConstLiteral(clean) ? "diamond" : "octagon";
         file << id << " [ shape=" << shape
              << ", label=\"" << escapeLabel(clean) << "\", color=\"black\", fontcolor=\"black\"];\n";
         return id;

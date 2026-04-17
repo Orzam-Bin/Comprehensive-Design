@@ -1,0 +1,21 @@
+digraph "single_test_muldiv" {
+label="single_test_muldiv";
+rankdir="LR";
+remincross=true;
+n3 [ shape=diamond, label="r", color="black", fontcolor="black"];
+n4 [ shape=diamond, label="m", color="black", fontcolor="black"];
+n5 [ shape=diamond, label="b", color="black", fontcolor="black"];
+n6 [ shape=diamond, label="a", color="black", fontcolor="black"];
+c10 [ shape=record, label="{{<p7> A|<p8> B}|$8\n$div|{<p9> Y}}",  ];
+c11 [ shape=record, label="{{<p7> A|<p8> B}|$7\n$mul|{<p9> Y}}",  ];
+x0 [shape=point, ];
+x1 [shape=point, ];
+c10:p9:e -> x1:w [color="black", fontcolor="black", label=""];
+c11:p9:e -> x0:w [color="black", fontcolor="black", label=""];
+x1:e -> n3:w [color="black", fontcolor="black", label=""];
+x0:e -> n4:w [color="black", fontcolor="black", label=""];
+n5:e -> c10:p8:w [color="black", fontcolor="black", label=""];
+n5:e -> c11:p8:w [color="black", fontcolor="black", label=""];
+n6:e -> c10:p7:w [color="black", fontcolor="black", label=""];
+n6:e -> c11:p7:w [color="black", fontcolor="black", label=""];
+}

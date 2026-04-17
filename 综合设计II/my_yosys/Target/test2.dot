@@ -1,0 +1,20 @@
+digraph "single_test_2" {
+label="single_test_2";
+rankdir="LR";
+remincross=true;
+n2 [ shape=diamond, label="d", color="black", fontcolor="black"];
+n3 [ shape=diamond, label="c", color="black", fontcolor="black"];
+n4 [ shape=diamond, label="b", color="black", fontcolor="black"];
+n5 [ shape=diamond, label="a", color="black", fontcolor="black"];
+x0 [shape=point, ];
+x1 [shape=point, ];
+x2 [shape=point, ];
+x3 [shape=point, ];
+x3:e -> x2:w [color="black", fontcolor="black", label=""];
+x2:e -> n2:w [color="black", fontcolor="black", label=""];
+x1:e -> n3:w [color="black", fontcolor="black", label=""];
+x0:e -> n4:w [color="black", fontcolor="black", label=""];
+n4:e -> x1:w [color="black", fontcolor="black", label=""];
+n5:e -> x0:w [color="black", fontcolor="black", label=""];
+n5:e -> x3:w [color="black", fontcolor="black", label=""];
+}

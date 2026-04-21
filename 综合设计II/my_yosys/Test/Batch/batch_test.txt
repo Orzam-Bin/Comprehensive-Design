@@ -11,3 +11,4 @@ my_yosys/Test/Single/single_test_10.v
 my_yosys/Test/Single/single_test_11.v
 my_yosys/Test/Single/single_test_12.v
 my_yosys/Test/Single/single_test_13.v
+my_yosys/Test/Single/single_test_14.v

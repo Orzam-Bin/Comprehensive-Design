@@ -31,10 +31,11 @@ void printHelp()
     std::cout << "   说明:" << std::endl;
     std::cout << "     <script_file.txt> : 包含多条命令的脚本文件路径，每行一条命令" << std::endl;
     std::cout << "                         支持注释（以 # 开头）和退出命令（exit 或 quit）" << std::endl;
+    std::cout << "                         模式默认为 'mine'，可通过命令指定: run <script_file.txt> <mode>" << std::endl;
     std::cout << std::endl;
     std::cout << "示例命令:" << std::endl;
     std::cout << "  单文件: my_yosys> src/adder.v mine" << std::endl;
-    std::cout << "  批处理: my_yosys> run batch_commands.txt" << std::endl;
+    std::cout << "  批处理: my_yosys> run batch_commands.txt yosys" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
 
@@ -97,6 +98,49 @@ void processCommand(const std::string &verilogFile, const std::string &mode, boo
             baseName = baseName.substr(0, dotPos);
         }
 
+        std::ifstream verilogFile(filePath);
+        std::string actualModuleName = baseName;
+        if (verilogFile.is_open())
+        {
+            std::string line;
+            while (std::getline(verilogFile, line))
+            {
+                size_t commentPos = line.find("//");
+                if (commentPos != std::string::npos)
+                {
+                    line = line.substr(0, commentPos);
+                }
+
+                size_t modulePos = line.find("module");
+                if (modulePos != std::string::npos)
+                {
+                    size_t nameStart = line.find_first_not_of(" \t", modulePos + 6);
+                    if (nameStart != std::string::npos)
+                    {
+                        size_t nameEnd = nameStart;
+                        while (nameEnd < line.size())
+                        {
+                            char c = line[nameEnd];
+                            if (c == ' ' || c == '\t' || c == '(' || c == ';' || c == '\n' || c == '\r')
+                                break;
+                            nameEnd++;
+                        }
+                        if (nameEnd > nameStart)
+                        {
+                            actualModuleName = line.substr(nameStart, nameEnd - nameStart);
+                        }
+                    }
+                    break;
+                }
+            }
+            verilogFile.close();
+        }
+
+        if (actualModuleName.empty() || actualModuleName == "+")
+        {
+            actualModuleName = baseName;
+        }
+
         const std::string outputRoot = "Output";
         const std::string yosysSub = "Yosys";
         const std::string yosysDir = outputRoot + "/" + yosysSub;
@@ -114,7 +158,7 @@ void processCommand(const std::string &verilogFile, const std::string &mode, boo
 
         std::string outputDot = yosysDir + "/" + baseName + ".dot";
 
-        std::string commandToRun = "yosys -p \"read_verilog " + filePath + "; hierarchy -top " + baseName + "; proc; show -format dot -prefix " + yosysDir + "/" + baseName + "\"";
+        std::string commandToRun = "yosys -q -p \"read_verilog " + filePath + "; hierarchy -top " + actualModuleName + "; proc; show -format dot -prefix " + yosysDir + "/" + baseName + "\"";
         system(commandToRun.c_str());
         std::cout << "-> Yosys Dot 文件已生成: " << outputDot << std::endl;
     }
@@ -129,13 +173,94 @@ void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false
     // 去掉用户输入的空白字符
     size_t first = userInputLine.find_first_not_of(" \t\r\n");
     if (first == std::string::npos)
-        return; // 全部为空
+        return;
     size_t last = userInputLine.find_last_not_of(" \t\r\n");
     userInputLine = userInputLine.substr(first, last - first + 1);
 
     // 处理注释
     if (userInputLine.empty() || userInputLine[0] == '#')
         return;
+
+    // 检查是否是 run 或 source 命令
+    if (userInputLine.substr(0, 4) == "run " || userInputLine.substr(0, 7) == "source ")
+    {
+        size_t cmdLen = (userInputLine.substr(0, 4) == "run ") ? 4 : 7;
+        std::string rest = userInputLine.substr(cmdLen);
+
+        std::string scriptPath;
+        std::string globalMode = "mine";
+
+        size_t spacePos = rest.find_last_of(" \t");
+        if (spacePos != std::string::npos)
+        {
+            scriptPath = rest.substr(0, spacePos);
+            std::string possibleMode = rest.substr(spacePos + 1);
+            possibleMode.erase(possibleMode.find_last_not_of(" \t") + 1);
+            if (possibleMode == "mine" || possibleMode == "yosys")
+            {
+                globalMode = possibleMode;
+            }
+        }
+        else
+        {
+            scriptPath = rest;
+        }
+
+        scriptPath.erase(scriptPath.find_last_not_of(" \t") + 1);
+        if (scriptPath.size() >= 2 && scriptPath.front() == '"' && scriptPath.back() == '"')
+        {
+            scriptPath = scriptPath.substr(1, scriptPath.size() - 2);
+        }
+
+        if (scriptPath.find('/') == std::string::npos && scriptPath.find('\\') == std::string::npos)
+        {
+            scriptPath = "./" + scriptPath;
+        }
+
+        std::cout << ">>> 开始执行脚本文件: " << scriptPath << " (全局模式: " << globalMode << ") <<<" << std::endl;
+        std::ifstream scriptFile(scriptPath);
+        if (!scriptFile.is_open())
+        {
+            std::cerr << "错误: 无法打开脚本文件: " << scriptPath << std::endl;
+            return;
+        }
+
+        std::string scriptLine;
+        while (std::getline(scriptFile, scriptLine))
+        {
+            if (scriptLine == "exit" || scriptLine == "quit")
+                break;
+
+            if (!scriptLine.empty() && scriptLine[0] != '#')
+            {
+                size_t lfirst = scriptLine.find_first_not_of(" \t\r\n");
+                if (lfirst != std::string::npos)
+                {
+                    size_t llast = scriptLine.find_last_not_of(" \t\r\n");
+                    scriptLine = scriptLine.substr(lfirst, llast - lfirst + 1);
+                }
+
+                size_t lineSpacePos = scriptLine.find_last_of(" \t");
+                if (lineSpacePos == std::string::npos)
+                {
+                    scriptLine = scriptLine + " " + globalMode;
+                }
+
+                std::cout << "\n[Script]-> " << scriptLine << std::endl;
+                try
+                {
+                    parseAndExecuteCommand(scriptLine, true);
+                }
+                catch (const std::exception &e)
+                {
+                    std::cerr << "脚本行执行错误: " << e.what() << std::endl;
+                }
+            }
+        }
+        scriptFile.close();
+        std::cout << ">>> 脚本文件执行完毕 <<<" << std::endl;
+        return;
+    }
 
     // 从后往前找到第一个空格
     size_t lastSpacePos = userInputLine.find_last_of(" \t");
@@ -196,51 +321,6 @@ void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false
         {
             targetFile = targetFile.substr(1, targetFile.size() - 2);
         }
-    }
-
-    // ==== 处理命令切换逻辑，包括 source 命令 ====
-
-    if (targetFile == "source" || targetFile == "run")
-    {
-        // 路径自动补全
-        std::string scriptPath = executionMode;
-        if (scriptPath.find('/') == std::string::npos && scriptPath.find('\\') == std::string::npos)
-        {
-            scriptPath = "./" + scriptPath;
-        }
-
-        std::cout << ">>> 开始执行脚本文件: " << scriptPath << " <<<" << std::endl;
-        std::ifstream scriptFile(scriptPath);
-        if (!scriptFile.is_open())
-        {
-            std::cerr << "错误: 无法打开脚本文件: " << scriptPath << std::endl;
-            return;
-        }
-
-        std::string scriptLine;
-        while (std::getline(scriptFile, scriptLine))
-        {
-            // 如果遇到退出命令则停止
-            if (scriptLine == "exit" || scriptLine == "quit")
-                break;
-
-            // 执行脚本中的每一行
-            if (!scriptLine.empty() && scriptLine[0] != '#')
-            {
-                std::cout << "\n[Script]-> " << scriptLine << std::endl;
-                try
-                {
-                    parseAndExecuteCommand(scriptLine, true);
-                }
-                catch (const std::exception &e)
-                {
-                    std::cerr << "脚本行执行错误: " << e.what() << std::endl;
-                }
-            }
-        }
-        scriptFile.close();
-        std::cout << ">>> 脚本文件执行完毕 <<<" << std::endl;
-        return;
     }
 
     if (targetFile.empty() || executionMode.empty())

@@ -1,5 +1,6 @@
 ﻿#include "compiler.h"
 #include <iostream>
+#include <cctype>
 #include "../Netlist Plotter/net.h"
 
 static void printAST(ASTNode* node, int depth = 0) {
@@ -72,18 +73,33 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
         bool shouldExportDot = forceExportDot;
 
         if (!forceExportIl && !forceExportDot) {
-            std::cout << "\n是否生成 IL 文件? (y/n): ";
-            char choice;
-            std::cin >> choice;
-            if (choice == 'y' || choice == 'Y') {
-                shouldExportIl = true;
-            }
+            auto askYesNo = [](const std::string& prompt) -> bool {
+                while (true) {
+                    std::cout << prompt;
+                    std::string input;
+                    if (!std::getline(std::cin, input)) {
+                        return false;
+                    }
 
-            std::cout << "是否生成 .dot 可视化文件? (y/n): ";
-            std::cin >> choice;
-            if (choice == 'y' || choice == 'Y') {
-                shouldExportDot = true;
-            }
+                    size_t first = input.find_first_not_of(" \t\r\n");
+                    if (first == std::string::npos) {
+                        return false;
+                    }
+
+                    char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
+                    if (choice == 'y') {
+                        return true;
+                    }
+                    if (choice == 'n') {
+                        return false;
+                    }
+
+                    std::cout << "请输入 y 或 n。" << std::endl;
+                }
+            };
+
+            shouldExportIl = askYesNo("\n是否生成 IL 文件? (y/n): ");
+            shouldExportDot = askYesNo("是否生成 .dot 可视化文件? (y/n): ");
         }
         if (shouldExportIl) {
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";

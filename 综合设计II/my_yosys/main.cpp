@@ -41,12 +41,7 @@ void printHelp()
 
 void processCommand(const std::string &verilogFile, const std::string &mode, bool forceExportIl = false)
 {
-    // 路径自动补全
     std::string filePath = verilogFile;
-    if (filePath.find(':') == std::string::npos)
-    {
-        filePath = "../" + filePath;
-    }
 
     // 检查文件扩展名
     auto endsWith = [](const std::string &str, const std::string &suffix)
@@ -340,6 +335,7 @@ void runInteractiveShell()
     while (true)
     {
         std::cout << "my_yosys> ";
+        std::cout.flush();
         if (!std::getline(std::cin, userInputLine))
             break;
 

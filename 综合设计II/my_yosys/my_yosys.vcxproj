@@ -70,6 +70,9 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <OutDir>$(ProjectDir)$(Platform)\$(Configuration)\</OutDir>
+  </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -164,7 +167,6 @@
     <None Include="Test\Single\single_test_11.v" />
     <None Include="Test\Single\single_test_12.v" />
     <None Include="Test\Single\single_test_13.v" />
-    <None Include="Test\Single\single_test_14.v" />
     <None Include="Test\Single\single_test_2.v" />
     <None Include="Test\Single\single_test_3.v" />
     <None Include="Test\Single\single_test_4.v" />

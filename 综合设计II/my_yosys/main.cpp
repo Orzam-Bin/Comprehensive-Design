@@ -335,7 +335,6 @@ void runInteractiveShell()
     while (true)
     {
         std::cout << "my_yosys> ";
-        std::cout.flush();
         if (!std::getline(std::cin, userInputLine))
             break;
 

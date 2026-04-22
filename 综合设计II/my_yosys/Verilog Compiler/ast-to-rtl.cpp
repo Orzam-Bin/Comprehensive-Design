@@ -1,4 +1,4 @@
-#include "ast-to-rtl.h"
+﻿#include "ast-to-rtl.h"
 #include <unordered_map>
 #include <algorithm>
 
@@ -40,13 +40,20 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
 void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filename)
 {
     const std::string outputRoot = "Output";
+    const std::string mineSub = "Mine";
     const std::string ilSub = "IL";
-    const std::string ilDir = outputRoot + "/" + ilSub;
+    const std::string ilDir = outputRoot + "/" + mineSub + "/" + ilSub;
 
     // 确保 output 根目录存在
     if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST)
     {
         std::cerr << "导出失败: 无法创建输出目录 " << outputRoot << std::endl;
+        return;
+    }
+    // 确保 Mine 子目录存在
+    if (_mkdir((outputRoot + "/" + mineSub).c_str()) != 0 && errno != EEXIST)
+    {
+        std::cerr << "导出失败: 无法创建 Mine 子目录 " << outputRoot << "/" << mineSub << std::endl;
         return;
     }
     // 确保 IL 子目录存在
@@ -56,7 +63,7 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
         return;
     }
 
-    // 仅保留文件名（去路径、去扩展名），统一输出到 Output/IL/*.il
+    // 仅保留文件名（去路径、去扩展名），统一输出到 Output/Mine/IL/*.il
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos)

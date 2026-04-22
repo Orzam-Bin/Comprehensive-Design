@@ -9,107 +9,151 @@
 #include <vector>
 #include <algorithm>
 
-namespace {
+namespace
+{
 
-static bool endsWith(const std::string& s, const std::string& suffix) {
-    return s.size() >= suffix.size() &&
-        s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
-static std::string stripLeadingBackslash(const std::string& s) {
-    if (!s.empty() && s[0] == '\\') return s.substr(1);
-    return s;
-}
-
-static std::string escapeLabel(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (char c : s) {
-        if (c == '"') out += "\\\"";
-        else out += c;
+    static bool endsWith(const std::string &s, const std::string &suffix)
+    {
+        return s.size() >= suffix.size() &&
+               s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
     }
-    return out;
-}
 
-static bool isPureNumber(const std::string& str) {
-    if (str.empty()) return false;
-    for (char c : str) {
-        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+    static std::string stripLeadingBackslash(const std::string &s)
+    {
+        if (!s.empty() && s[0] == '\\')
+            return s.substr(1);
+        return s;
     }
-    return true;
-}
 
-static bool isConstLiteral(const std::string& str) {
-    if (isPureNumber(str)) return true;
-    return str.find('"') != std::string::npos ? false : (str.find('\'') != std::string::npos);
-}
-
-static bool isInternalTempWire(const std::string& s) {
-    return s.size() >= 4 && s.find("tmp_") != std::string::npos;
-}
-
-static std::string canonicalSig(const std::string& s, const std::unordered_map<std::string, std::string>& alias) {
-    std::string cur = s;
-    std::unordered_set<std::string> seen;
-    while (true) {
-        auto it = alias.find(cur);
-        if (it == alias.end()) break;
-        if (seen.find(cur) != seen.end()) break;
-        seen.insert(cur);
-        if (it->second == cur) break;
-        cur = it->second;
+    static std::string escapeLabel(const std::string &s)
+    {
+        std::string out;
+        out.reserve(s.size());
+        for (char c : s)
+        {
+            if (c == '"')
+                out += "\\\"";
+            else
+                out += c;
+        }
+        return out;
     }
-    return cur;
+
+    static bool isPureNumber(const std::string &str)
+    {
+        if (str.empty())
+            return false;
+        for (char c : str)
+        {
+            if (!std::isdigit(static_cast<unsigned char>(c)))
+                return false;
+        }
+        return true;
+    }
+
+    static bool isConstLiteral(const std::string &str)
+    {
+        if (isPureNumber(str))
+            return true;
+        return str.find('"') != std::string::npos ? false : (str.find('\'') != std::string::npos);
+    }
+
+    static bool isInternalTempWire(const std::string &s)
+    {
+        return s.size() >= 4 && s.find("tmp_") != std::string::npos;
+    }
+
+    static std::string canonicalSig(const std::string &s, const std::unordered_map<std::string, std::string> &alias)
+    {
+        std::string cur = s;
+        std::unordered_set<std::string> seen;
+        while (true)
+        {
+            auto it = alias.find(cur);
+            if (it == alias.end())
+                break;
+            if (seen.find(cur) != seen.end())
+                break;
+            seen.insert(cur);
+            if (it->second == cur)
+                break;
+            cur = it->second;
+        }
+        return cur;
+    }
+
+    static bool isOutputPortName(const std::string &p)
+    {
+        return p == "Y" || p == "Q" || p == "lhs";
+    }
+
+    static int getPortIndex(const std::string &p)
+    {
+        if (p == "rhs")
+            return 8;
+        if (p == "A")
+            return 8;
+        if (p == "B")
+            return 9;
+        if (p == "Y" || p == "lhs")
+            return 10;
+        if (p == "Q")
+            return 10;
+        return 20;
+    }
+
+    static std::string cellDisplayType(const std::string &t)
+    {
+        if (t.empty())
+            return t;
+        if (t == "assign")
+            return "$_BUF_";
+        if (t[0] == '$')
+            return t;
+        return "$" + t;
+    }
+
 }
 
-static bool isOutputPortName(const std::string& p) {
-    return p == "Y" || p == "Q" || p == "lhs";
-}
-
-static int getPortIndex(const std::string& p) {
-    if (p == "rhs") return 8;
-    if (p == "A") return 8;
-    if (p == "B") return 9;
-    if (p == "Y" || p == "lhs") return 10;
-    if (p == "Q") return 10;
-    return 20;
-}
-
-static std::string cellDisplayType(const std::string& t) {
-    if (t.empty()) return t;
-    if (t == "assign") return "$_BUF_";
-    if (t[0] == '$') return t;
-    return "$" + t;
-}
-
-}
-
-void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & filename) {
+void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &filename)
+{
     const std::string outputRoot = "Output";
+    const std::string mineSub = "Mine";
     const std::string netSub = "Net";
     const std::string dotSub = "Dot";
     const std::string pngSub = "Png";
-    const std::string netDir = outputRoot + "/" + netSub;
+    const std::string mineDir = outputRoot + "/" + mineSub;
+    const std::string netDir = mineDir + "/" + netSub;
     const std::string dotDir = netDir + "/" + dotSub;
     const std::string pngDir = netDir + "/" + pngSub;
 
     // 确保 output 目录存在
-    if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "错误: 无法创建目录 " << outputRoot << std::endl;
         return;
     }
+    // 确保 Mine 目录存在
+    if (_mkdir(mineDir.c_str()) != 0 && errno != EEXIST)
+    {
+        std::cerr << "错误: 无法创建目录 " << mineDir << std::endl;
+        return;
+    }
     // 确保 Net 目录存在
-    if (_mkdir(netDir.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(netDir.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "错误: 无法创建 Net 目录 " << netDir << std::endl;
         return;
     }
     // 确保 Dot 子目录存在
-    if (_mkdir(dotDir.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(dotDir.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "错误: 无法创建 Dot 子目录 " << dotDir << std::endl;
         return;
     }
     // 确保 Png 子目录存在
-    if (_mkdir(pngDir.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(pngDir.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "错误: 无法创建 Png 子目录 " << pngDir << std::endl;
         return;
     }
@@ -117,24 +161,28 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     // 从文件名提取基名（移除路径和扩展名）
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
-    if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
+    if (slashPos != std::string::npos)
+        baseName = baseName.substr(slashPos + 1);
     size_t dotPos = baseName.find_last_of('.');
-    if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
+    if (dotPos != std::string::npos)
+        baseName = baseName.substr(0, dotPos);
 
     std::string outputPath = dotDir + "/" + baseName + ".dot";
     std::ofstream file(outputPath);
-    if (!file.is_open()) {
+    if (!file.is_open())
+    {
         std::cerr << "错误: 无法创建文件 " << outputPath << std::endl;
         return;
     }
 
-    if (design.modules.empty()) {
+    if (design.modules.empty())
+    {
         file << "digraph \"empty\" {\n}\n";
         file.close();
         return;
     }
 
-    const RTLIL::Module& mod = design.modules.front();
+    const RTLIL::Module &mod = design.modules.front();
     const std::string graphName = escapeLabel(mod.name);
 
     file << "digraph \"" << graphName << "\" {\n";
@@ -144,11 +192,14 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
 
     // 1) 收集 assign 别名：lhs <- rhs，用于折叠中间赋值节点
     std::unordered_map<std::string, std::string> alias;
-    for (const auto& cell : mod.cells) {
-        if (cell.type == "assign") {
+    for (const auto &cell : mod.cells)
+    {
+        if (cell.type == "assign")
+        {
             auto itL = cell.connections.find("lhs");
             auto itR = cell.connections.find("rhs");
-            if (itL != cell.connections.end() && itR != cell.connections.end() && isInternalTempWire(itR->second)) {
+            if (itL != cell.connections.end() && itR != cell.connections.end() && isInternalTempWire(itR->second))
+            {
                 alias[itR->second] = itL->second;
             }
         }
@@ -156,51 +207,63 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
 
     // 2) 标记被逻辑单元使用过的信号
     std::unordered_set<std::string> usedByLogic;
-    for (const auto& cell : mod.cells) {
-        if (cell.type == "assign") continue;
-        for (const auto& conn : cell.connections) {
+    for (const auto &cell : mod.cells)
+    {
+        if (cell.type == "assign")
+            continue;
+        for (const auto &conn : cell.connections)
+        {
             usedByLogic.insert(canonicalSig(conn.second, alias));
         }
     }
 
     // 3) 收集逻辑单元
-    std::vector<const RTLIL::Cell*> logicCells;
-    for (const auto& cell : mod.cells) {
+    std::vector<const RTLIL::Cell *> logicCells;
+    for (const auto &cell : mod.cells)
+    {
         // 仅隐藏“临时信号 -> lhs”的 assign，其余 assign 作为缓冲单元保留
-        if (cell.type == "assign") {
+        if (cell.type == "assign")
+        {
             auto itR = cell.connections.find("rhs");
-            if (itR != cell.connections.end() && isInternalTempWire(itR->second)) {
+            if (itR != cell.connections.end() && isInternalTempWire(itR->second))
+            {
                 continue;
             }
         }
         logicCells.push_back(&cell);
     }
 
-    std::unordered_map<const RTLIL::Cell*, int> cellOrigNo;
-    for (size_t i = 0; i < logicCells.size(); ++i) {
+    std::unordered_map<const RTLIL::Cell *, int> cellOrigNo;
+    for (size_t i = 0; i < logicCells.size(); ++i)
+    {
         cellOrigNo[logicCells[i]] = static_cast<int>(i) + 1;
     }
 
     std::unordered_set<std::string> allSignals;
     std::unordered_set<std::string> producedSignals;
     std::unordered_set<std::string> consumedSignals;
-    std::unordered_map<std::string, std::pair<const RTLIL::Cell*, std::string> > driver;
-    std::unordered_map<std::string, std::vector<std::pair<const RTLIL::Cell*, std::string> > > consumers;
+    std::unordered_map<std::string, std::pair<const RTLIL::Cell *, std::string>> driver;
+    std::unordered_map<std::string, std::vector<std::pair<const RTLIL::Cell *, std::string>>> consumers;
 
-    for (const auto& w : mod.wires) {
+    for (const auto &w : mod.wires)
+    {
         allSignals.insert(canonicalSig(w.name, alias));
     }
 
-    for (const RTLIL::Cell* cell : logicCells) {
-        for (const auto& conn : cell->connections) {
+    for (const RTLIL::Cell *cell : logicCells)
+    {
+        for (const auto &conn : cell->connections)
+        {
             std::string p = stripLeadingBackslash(conn.first);
             std::string sig = canonicalSig(conn.second, alias);
             allSignals.insert(sig);
-            if (isOutputPortName(p)) {
+            if (isOutputPortName(p))
+            {
                 producedSignals.insert(sig);
                 driver[sig] = std::make_pair(cell, p);
             }
-            else {
+            else
+            {
                 consumedSignals.insert(sig);
                 consumers[sig].push_back(std::make_pair(cell, p));
             }
@@ -212,20 +275,28 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     std::vector<std::string> inputOnlySignals;
     std::vector<std::string> otherSignals;
 
-    for (const std::string& s : allSignals) {
+    for (const std::string &s : allSignals)
+    {
         bool produced = producedSignals.find(s) != producedSignals.end();
         bool consumed = consumedSignals.find(s) != consumedSignals.end();
-        if (isInternalTempWire(s) && usedByLogic.find(s) == usedByLogic.end()) continue;
-        if (produced && consumed) internalSignals.push_back(s);
-        else if (produced) outputOnlySignals.push_back(s);
-        else if (consumed) inputOnlySignals.push_back(s);
-        else otherSignals.push_back(s);
+        if (isInternalTempWire(s) && usedByLogic.find(s) == usedByLogic.end())
+            continue;
+        if (produced && consumed)
+            internalSignals.push_back(s);
+        else if (produced)
+            outputOnlySignals.push_back(s);
+        else if (consumed)
+            inputOnlySignals.push_back(s);
+        else
+            otherSignals.push_back(s);
     }
 
-    auto ascByLabel = [](const std::string& a, const std::string& b) {
+    auto ascByLabel = [](const std::string &a, const std::string &b)
+    {
         return stripLeadingBackslash(a) < stripLeadingBackslash(b);
     };
-    auto descByLabel = [](const std::string& a, const std::string& b) {
+    auto descByLabel = [](const std::string &a, const std::string &b)
+    {
         return stripLeadingBackslash(a) > stripLeadingBackslash(b);
     };
 
@@ -243,7 +314,8 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     // 4) 输出信号节点
     std::unordered_map<std::string, std::string> sigNodeId;
     int nIdx = 3;
-    for (const std::string& sig : orderedSignals) {
+    for (const std::string &sig : orderedSignals)
+    {
         std::string clean = stripLeadingBackslash(sig);
         std::string id = "n" + std::to_string(nIdx++);
         sigNodeId[sig] = id;
@@ -255,10 +327,12 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
              << ", label=\"" << escapeLabel(clean) << "\", color=\"black\", fontcolor=\"black\"];\n";
     }
 
-    auto ensureSigNode = [&](const std::string& rawSig) -> std::string {
+    auto ensureSigNode = [&](const std::string &rawSig) -> std::string
+    {
         std::string sig = canonicalSig(rawSig, alias);
         auto it = sigNodeId.find(sig);
-        if (it != sigNodeId.end()) return it->second;
+        if (it != sigNodeId.end())
+            return it->second;
 
         std::string id = "n" + std::to_string(nIdx++);
         sigNodeId[sig] = id;
@@ -272,46 +346,56 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     // 5) 点节点，按信号顺序编号，保证 test1 为 x0(内部), x1(输出)
     std::unordered_map<std::string, std::string> sigPointId;
     int xIdx = 0;
-    for (const std::string& sig : orderedSignals) {
-        if (producedSignals.find(sig) == producedSignals.end()) continue;
+    for (const std::string &sig : orderedSignals)
+    {
+        if (producedSignals.find(sig) == producedSignals.end())
+            continue;
         std::string pid = "x" + std::to_string(xIdx++);
         sigPointId[sig] = pid;
     }
 
     // 6) 输出 cell 节点（倒序，贴近目标）
-    std::vector<const RTLIL::Cell*> orderedCells(logicCells.rbegin(), logicCells.rend());
-    std::unordered_map<const RTLIL::Cell*, std::string> cellId;
+    std::vector<const RTLIL::Cell *> orderedCells(logicCells.rbegin(), logicCells.rend());
+    std::unordered_map<const RTLIL::Cell *, std::string> cellId;
     int cIdx = 11;
-    for (const RTLIL::Cell* cell : orderedCells) {
+    for (const RTLIL::Cell *cell : orderedCells)
+    {
         cellId[cell] = "c" + std::to_string(cIdx++);
     }
 
-    for (const RTLIL::Cell* cell : orderedCells) {
+    for (const RTLIL::Cell *cell : orderedCells)
+    {
         std::vector<std::string> inPorts;
         std::vector<std::string> outPorts;
-        for (const auto& conn : cell->connections) {
+        for (const auto &conn : cell->connections)
+        {
             std::string p = stripLeadingBackslash(conn.first);
-            if (isOutputPortName(p)) outPorts.push_back(p);
-            else inPorts.push_back(p);
+            if (isOutputPortName(p))
+                outPorts.push_back(p);
+            else
+                inPorts.push_back(p);
         }
 
-        std::sort(inPorts.begin(), inPorts.end(), [](const std::string& a, const std::string& b) {
-            return getPortIndex(a) < getPortIndex(b);
-        });
-        std::sort(outPorts.begin(), outPorts.end(), [](const std::string& a, const std::string& b) {
-            return getPortIndex(a) < getPortIndex(b);
-        });
+        std::sort(inPorts.begin(), inPorts.end(), [](const std::string &a, const std::string &b)
+                  { return getPortIndex(a) < getPortIndex(b); });
+        std::sort(outPorts.begin(), outPorts.end(), [](const std::string &a, const std::string &b)
+                  { return getPortIndex(a) < getPortIndex(b); });
 
-        const std::string& cid = cellId[cell];
+        const std::string &cid = cellId[cell];
         std::ostringstream rec;
         rec << "{{";
-        for (size_t i = 0; i < inPorts.size(); ++i) {
-            if (i) rec << "|";
+        for (size_t i = 0; i < inPorts.size(); ++i)
+        {
+            if (i)
+                rec << "|";
             rec << "<p" << getPortIndex(inPorts[i]) << "> " << inPorts[i];
         }
-        rec << "}|$" << cellOrigNo[cell] << "\\n" << cellDisplayType(cell->type) << "|{";
-        for (size_t i = 0; i < outPorts.size(); ++i) {
-            if (i) rec << "|";
+        rec << "}|$" << cellOrigNo[cell] << "\\n"
+            << cellDisplayType(cell->type) << "|{";
+        for (size_t i = 0; i < outPorts.size(); ++i)
+        {
+            if (i)
+                rec << "|";
             rec << "<p" << getPortIndex(outPorts[i]) << "> " << outPorts[i];
         }
         rec << "}}";
@@ -319,26 +403,33 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
         file << cid << " [ shape=record, label=\"" << escapeLabel(rec.str()) << "\",  ];\n";
     }
 
-    for (const std::string& sig : orderedSignals) {
+    for (const std::string &sig : orderedSignals)
+    {
         auto itPoint = sigPointId.find(sig);
-        if (itPoint == sigPointId.end()) continue;
+        if (itPoint == sigPointId.end())
+            continue;
         file << itPoint->second << " [shape=point, ];\n";
     }
 
     // 7) cell 输出端 -> x 节点
-    for (const RTLIL::Cell* cell : orderedCells) {
-        const std::string& cid = cellId[cell];
-        for (const auto& conn : cell->connections) {
+    for (const RTLIL::Cell *cell : orderedCells)
+    {
+        const std::string &cid = cellId[cell];
+        for (const auto &conn : cell->connections)
+        {
             std::string p = stripLeadingBackslash(conn.first);
-            if (!isOutputPortName(p)) continue;
+            if (!isOutputPortName(p))
+                continue;
             std::string sig = canonicalSig(conn.second, alias);
             std::string sid = ensureSigNode(sig);
             auto itPoint = sigPointId.find(sig);
-            if (itPoint != sigPointId.end()) {
+            if (itPoint != sigPointId.end())
+            {
                 file << cid << ":p" << getPortIndex(p)
                      << ":e -> " << itPoint->second << ":w [color=\"black\", fontcolor=\"black\", label=\"\"];\n";
             }
-            else {
+            else
+            {
                 file << cid << ":p" << getPortIndex(p)
                      << ":e -> " << sid << ":w [color=\"black\", fontcolor=\"black\", label=\"\"];\n";
             }
@@ -346,27 +437,32 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     }
 
     // 8) x 节点 -> 信号节点（按信号顺序）
-    for (const std::string& sig : orderedSignals) {
+    for (const std::string &sig : orderedSignals)
+    {
         auto itPoint = sigPointId.find(sig);
-        if (itPoint == sigPointId.end()) continue;
+        if (itPoint == sigPointId.end())
+            continue;
         file << itPoint->second << ":e -> " << ensureSigNode(sig)
              << ":w [color=\"black\", fontcolor=\"black\", label=\"\"];\n";
     }
 
     // 9) 内部信号到消费者
-    auto emitConsumers = [&](const std::vector<std::string>& sigs) {
-        for (const std::string& sig : sigs) {
+    auto emitConsumers = [&](const std::vector<std::string> &sigs)
+    {
+        for (const std::string &sig : sigs)
+        {
             auto itCons = consumers.find(sig);
-            if (itCons == consumers.end()) continue;
+            if (itCons == consumers.end())
+                continue;
 
             auto cons = itCons->second;
-            std::sort(cons.begin(), cons.end(), [&](const std::pair<const RTLIL::Cell*, std::string>& a,
-                                                    const std::pair<const RTLIL::Cell*, std::string>& b) {
+            std::sort(cons.begin(), cons.end(), [&](const std::pair<const RTLIL::Cell *, std::string> &a, const std::pair<const RTLIL::Cell *, std::string> &b)
+                      {
                 if (cellId[a.first] != cellId[b.first]) return cellId[a.first] < cellId[b.first];
-                return getPortIndex(a.second) < getPortIndex(b.second);
-            });
+                return getPortIndex(a.second) < getPortIndex(b.second); });
 
-            for (const auto& c : cons) {
+            for (const auto &c : cons)
+            {
                 file << ensureSigNode(sig) << ":e -> " << cellId[c.first] << ":p" << getPortIndex(c.second)
                      << ":w [color=\"black\", fontcolor=\"black\", label=\"\"];\n";
             }
@@ -386,14 +482,20 @@ void NetPlotter::exportToDot(const RTLIL::Design & design, const std::string & f
     std::string dotCommand = "dot -Tpng \"" + outputPath + "\" -o \"" + pngFilename + "\"";
     // 先检查 dot 命令是否存在
     int checkResult = system("where dot >nul 2>&1");
-    if (checkResult == 0) {
+    if (checkResult == 0)
+    {
         int result = system(dotCommand.c_str());
-        if (result == 0) {
+        if (result == 0)
+        {
             std::cout << "-> 成功生成 PNG 文件: " << pngFilename << std::endl;
-        } else {
+        }
+        else
+        {
             std::cerr << "错误: PNG 生成失败。" << std::endl;
         }
-    } else {
+    }
+    else
+    {
         std::cerr << "警告: Graphviz 未安装或不在 PATH 中，跳过 PNG 生成。请检查 PATH 设置。" << std::endl;
     }
 }

@@ -1,26 +1,33 @@
-﻿#include "ast-to-rtl.h"
+#include "ast-to-rtl.h"
 #include <unordered_map>
 #include <algorithm>
 
-RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root) {
+RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
+{
     RTLIL::Design design;
-    if (!root) return design;
+    if (!root)
+        return design;
 
     // 处理多个模块：如果根节点是 module，直接处理；否则遍历子节点
-    if (root->type == "module") {
+    if (root->type == "module")
+    {
         processModule(root.get(), design);
     }
-    else {
+    else
+    {
         // 假设所有子节点都是模块声明或赋值（隐式模块）
         bool hasModule = false;
-        for (const auto& child : root->children) {
-            if (child->type == "module") {
+        for (const auto &child : root->children)
+        {
+            if (child->type == "module")
+            {
                 processModule(child.get(), design);
                 hasModule = true;
             }
         }
         // 如果没有模块节点，则将整个 AST 视为一个匿名模块
-        if (!hasModule) {
+        if (!hasModule)
+        {
             RTLIL::Module module;
             module.name = "top";
             processAssignments(root.get(), module);
@@ -30,18 +37,21 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root) {
     return design;
 }
 
-void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filename) {
+void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filename)
+{
     const std::string outputRoot = "Output";
     const std::string ilSub = "IL";
     const std::string ilDir = outputRoot + "/" + ilSub;
 
     // 确保 output 根目录存在
-    if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "导出失败: 无法创建输出目录 " << outputRoot << std::endl;
         return;
     }
     // 确保 IL 子目录存在
-    if (_mkdir(ilDir.c_str()) != 0 && errno != EEXIST) {
+    if (_mkdir(ilDir.c_str()) != 0 && errno != EEXIST)
+    {
         std::cerr << "导出失败: 无法创建 IL 子目录 " << ilDir << std::endl;
         return;
     }
@@ -49,42 +59,50 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
     // 仅保留文件名（去路径、去扩展名），统一输出到 Output/IL/*.il
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
-    if (slashPos != std::string::npos) {
+    if (slashPos != std::string::npos)
+    {
         baseName = baseName.substr(slashPos + 1);
     }
     size_t dotPos = baseName.find_last_of('.');
-    if (dotPos != std::string::npos) {
+    if (dotPos != std::string::npos)
+    {
         baseName = baseName.substr(0, dotPos);
     }
 
     std::string outputPath = ilDir + "/" + baseName + ".il";
 
     std::ofstream file(outputPath);
-    if (!file.is_open()) {
+    if (!file.is_open())
+    {
         std::cerr << "导出失败: 无法创建文件 " << outputPath << std::endl;
         return;
     }
 
     file << "autoidx 1\n";
 
-    for (const auto& mod : design.modules) {
+    for (const auto &mod : design.modules)
+    {
         file << "module \\" << mod.name << "\n";
 
-        for (const auto& wire : mod.wires) {
+        for (const auto &wire : mod.wires)
+        {
             file << "  wire \\" << wire.name << "\n";
         }
 
         int cellCounter = 0;
-        for (const auto& cell : mod.cells) {
+        for (const auto &cell : mod.cells)
+        {
             // "assign" 在原版 Yosys 中的标准表示为 "$_BUF_" (Buffer)
             std::string type = (cell.type == "assign") ? "$_BUF_" : ("$" + cell.type);
 
             file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
             // 新增：输出参数
-            for (const auto& param : cell.parameters) {
+            for (const auto &param : cell.parameters)
+            {
                 file << "    parameter " << param.first << " " << param.second << "\n";
             }
-            for (const auto& conn : cell.connections) {
+            for (const auto &conn : cell.connections)
+            {
                 // 将左右值别名映射回标准的 A B Y 端口
                 std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
                 file << "    connect " << port << " " << formatSig(conn.second) << "\n";
@@ -98,27 +116,34 @@ void AstToRtl::exportToIL(const RTLIL::Design& design, const std::string& filena
     std::cout << "-> 成功生成 Yosys 兼容网表: " << outputPath << std::endl;
 }
 
-std::string AstToRtl::genTemp() {
+std::string AstToRtl::genTemp()
+{
     return "tmp_" + std::to_string(tempCounter++);
 }
 
-void AstToRtl::addWire(RTLIL::Module& module, const std::string& name) {
-    if (wireSet.find(name) == wireSet.end()) {
-        module.wires.push_back({ name });
+void AstToRtl::addWire(RTLIL::Module &module, const std::string &name)
+{
+    if (wireSet.find(name) == wireSet.end())
+    {
+        module.wires.push_back({name});
         wireSet.insert(name);
     }
 }
 
-std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
-    if (node->type == "var") {
+std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
+{
+    if (node->type == "var")
+    {
         // 变量节点：确保变量已添加到 wires
         addWire(module, node->value);
         return node->value;
     }
-    else if (node->type == "number") {
+    else if (node->type == "number")
+    {
         return node->value; // 直接返回数字字符串
     }
-    else if (node->type == "bit_select") {
+    else if (node->type == "bit_select")
+    {
         // 位选择：如 a[7:4]，生成 $_SLICE_ cell
         std::string baseSig = buildExpr(node->children[0].get(), module);
         std::string outSig = genTemp();
@@ -134,9 +159,11 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
 
         return outSig;
     }
-    else if (node->type == "concat") {
+    else if (node->type == "concat")
+    {
         // 位拼接：如 {a, b}，生成 $_CONCAT_ cell（假设两个元素）
-        if (node->children.size() == 2) {
+        if (node->children.size() == 2)
+        {
             std::string sigA = buildExpr(node->children[0].get(), module);
             std::string sigB = buildExpr(node->children[1].get(), module);
             std::string outSig = genTemp();
@@ -151,147 +178,187 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
 
             return outSig;
         }
-        else {
+        else
+        {
             throw std::runtime_error("Unsupported: concat with more than 2 elements not implemented");
         }
     }
-    else if (node->type == "op") {
+    else if (node->type == "op")
+    {
         // 操作符节点
         std::string op = node->value;
         std::vector<std::string> operands;
-        for (const auto& child : node->children) {
+        for (const auto &child : node->children)
+        {
             operands.push_back(buildExpr(child.get(), module));
         }
 
         // 根据操作符创建 Cell
         RTLIL::Cell cell;
-        if (op == "&") {
-            cell.type = "and";
-            if (operands.size() >= 2) {
+        if (op == "&")
+        {
+            cell.type = "$and";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "|") {
-            cell.type = "or";
-            if (operands.size() >= 2) {
+        else if (op == "|")
+        {
+            cell.type = "$or";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "!") {
-            cell.type = "not";
-            if (operands.size() >= 1) {
+        else if (op == "!")
+        {
+            cell.type = "$not";
+            if (operands.size() >= 1)
+            {
                 cell.connections["A"] = operands[0];
             }
         }
-        else if (op == "~") {
+        else if (op == "~")
+        {
             // 新增：按位取反（单目运算）支持
-            cell.type = "not";
-            if (operands.size() >= 1) {
+            cell.type = "$not";
+            if (operands.size() >= 1)
+            {
                 cell.connections["A"] = operands[0];
             }
         }
-        else if (op == "+") {
-            cell.type = "add";
-            if (operands.size() >= 2) {
-                cell.connections["A"] = operands[0];
-                cell.connections["B"] = operands[1];
-            }
-        }
-        else if (op == "-") {
-            cell.type = "sub";
-            if (operands.size() >= 2) {
+        else if (op == "+")
+        {
+            cell.type = "$add";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "*") {
-            cell.type = "mul";
-            if (operands.size() >= 2) {
+        else if (op == "-")
+        {
+            cell.type = "$sub";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "/") {
-            cell.type = "div";
-            if (operands.size() >= 2) {
+        else if (op == "*")
+        {
+            cell.type = "$mul";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "^") {
+        else if (op == "/")
+        {
+            cell.type = "$div";
+            if (operands.size() >= 2)
+            {
+                cell.connections["A"] = operands[0];
+                cell.connections["B"] = operands[1];
+            }
+        }
+        else if (op == "^")
+        {
             // 支持二元异或以及一元归约异或的兼容处理
-            if (operands.size() == 1) {
+            if (operands.size() == 1)
+            {
                 // 归约异或（single operand）：使用名为 "redxor" 的单端口单元表示归约
-                cell.type = "redxor";
+                cell.type = "$redxor";
                 cell.connections["A"] = operands[0];
             }
-            else {
-                cell.type = "xor";
-                if (operands.size() >= 2) {
+            else
+            {
+                cell.type = "$xor";
+                if (operands.size() >= 2)
+                {
                     cell.connections["A"] = operands[0];
                     cell.connections["B"] = operands[1];
                 }
             }
         }
-        else if (op == "==") {
-            cell.type = "eq";
-            if (operands.size() >= 2) {
+        else if (op == "==")
+        {
+            cell.type = "$eq";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "!=") {
-            cell.type = "ne";
-            if (operands.size() >= 2) {
+        else if (op == "!=")
+        {
+            cell.type = "$ne";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == ">") {
-            cell.type = "gt";
-            if (operands.size() >= 2) {
+        else if (op == ">")
+        {
+            cell.type = "$gt";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "<") {
-            cell.type = "lt";
-            if (operands.size() >= 2) {
+        else if (op == "<")
+        {
+            cell.type = "$lt";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == ">=") {
-            cell.type = "ge";
-            if (operands.size() >= 2) {
+        else if (op == ">=")
+        {
+            cell.type = "$ge";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "<=") {
-            cell.type = "le";
-            if (operands.size() >= 2) {
+        else if (op == "<=")
+        {
+            cell.type = "$le";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == "<<") {
-            cell.type = "shl";
-            if (operands.size() >= 2) {
+        else if (op == "<<")
+        {
+            cell.type = "$shl";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else if (op == ">>") {
-            cell.type = "shr";
-            if (operands.size() >= 2) {
+        else if (op == ">>")
+        {
+            cell.type = "$shr";
+            if (operands.size() >= 2)
+            {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
             }
         }
-        else {
+        else
+        {
             throw std::runtime_error("Unsupported operator: " + op);
         }
 
@@ -305,8 +372,10 @@ std::string AstToRtl::buildExpr(ASTNode* node, RTLIL::Module& module) {
     return "";
 }
 
-void AstToRtl::processModule(ASTNode* moduleNode, RTLIL::Design& design) {
-    if (!moduleNode || moduleNode->type != "module") return;
+void AstToRtl::processModule(ASTNode *moduleNode, RTLIL::Design &design)
+{
+    if (!moduleNode || moduleNode->type != "module")
+        return;
 
     RTLIL::Module module;
     module.name = moduleNode->value.empty() ? "anonymous" : moduleNode->value;
@@ -319,11 +388,14 @@ void AstToRtl::processModule(ASTNode* moduleNode, RTLIL::Design& design) {
     collectVars(moduleNode, module);
 
     // 处理模块内的子节点（如 input、output、assign）
-    for (const auto& child : moduleNode->children) {
-        if (child->type == "input" || child->type == "output") {
+    for (const auto &child : moduleNode->children)
+    {
+        if (child->type == "input" || child->type == "output")
+        {
             // 端口声明：将端口作为 wire 处理（已在 collectVars 中处理）
         }
-        else if (child->type == "assign") {
+        else if (child->type == "assign")
+        {
             processAssign(child.get(), module);
         }
     }
@@ -331,27 +403,38 @@ void AstToRtl::processModule(ASTNode* moduleNode, RTLIL::Design& design) {
     design.modules.push_back(module);
 }
 
-void AstToRtl::collectVars(ASTNode* node, RTLIL::Module& module) {
-    if (!node) return;
-    if (node->type == "var") {
+void AstToRtl::collectVars(ASTNode *node, RTLIL::Module &module)
+{
+    if (!node)
+        return;
+    if (node->type == "var" ||
+        node->type == "input" ||
+        node->type == "output" ||
+        node->type == "wire" ||
+        node->type == "reg")
+    {
         addWire(module, node->value);
     }
-    for (const auto& child : node->children) {
+    for (const auto &child : node->children)
+    {
         collectVars(child.get(), module);
     }
 }
 
-void AstToRtl::processAssign(ASTNode* assignNode, RTLIL::Module& module) {
-    if (!assignNode || assignNode->type != "assign" || assignNode->children.empty()) return;
+void AstToRtl::processAssign(ASTNode *assignNode, RTLIL::Module &module)
+{
+    if (!assignNode || assignNode->type != "assign" || assignNode->children.empty())
+        return;
 
     // 从 value 中提取等号左边的目标变量
     std::string lhsName = assignNode->value;
     addWire(module, lhsName);
 
     // 右值表达式是第一个子节点
-    ASTNode* rhs = assignNode->children[0].get();
+    ASTNode *rhs = assignNode->children[0].get();
     std::string rhsSignal = buildExpr(rhs, module);
-    if (rhsSignal.empty()) return;
+    if (rhsSignal.empty())
+        return;
 
     RTLIL::Cell assignCell;
     assignCell.type = "assign";
@@ -360,29 +443,40 @@ void AstToRtl::processAssign(ASTNode* assignNode, RTLIL::Module& module) {
     module.cells.push_back(assignCell);
 }
 
-void AstToRtl::processAssignments(ASTNode* root, RTLIL::Module& module) {
+void AstToRtl::processAssignments(ASTNode *root, RTLIL::Module &module)
+{
     tempCounter = 0;
     wireSet.clear();
     collectVars(root, module);
-    for (const auto& child : root->children) {
-        if (child->type == "assign") {
+    for (const auto &child : root->children)
+    {
+        if (child->type == "assign")
+        {
             processAssign(child.get(), module);
         }
     }
 }
 
-bool AstToRtl::isPureNumber(const std::string& str) {
-    if (str.empty()) return false;
-    for (char c : str) {
-        if (!std::isdigit(c)) return false;
+bool AstToRtl::isPureNumber(const std::string &str)
+{
+    if (str.empty())
+        return false;
+    for (char c : str)
+    {
+        if (!std::isdigit(c))
+            return false;
     }
     return true;
 }
 
-std::string AstToRtl::formatSig(const std::string& sig) {
-    if (isPureNumber(sig)) {
-        if (sig == "0") return "1'0";
-        if (sig == "1") return "1'1";
+std::string AstToRtl::formatSig(const std::string &sig)
+{
+    if (isPureNumber(sig))
+    {
+        if (sig == "0")
+            return "1'0";
+        if (sig == "1")
+            return "1'1";
         return "32'" + sig; // 多位宽数字降级处理
     }
     return "\\" + sig;

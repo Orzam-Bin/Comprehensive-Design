@@ -1,4 +1,4 @@
-﻿#include "opt.h"
+#include "opt.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
@@ -93,6 +93,12 @@ namespace
 
 } // namespace
 
+NetlistOptimizerManager &NetlistOptimizerManager::instance()
+{
+    static NetlistOptimizerManager mgr;
+    return mgr;
+}
+
 void NetlistOptimizerManager::registerOptimizer(std::unique_ptr<NetlistOptimizer> opt)
 {
     optimizers.push_back(std::move(opt));
@@ -104,6 +110,21 @@ void NetlistOptimizerManager::runAll(RTLIL::Design &design)
     {
         opt->optimize(design);
     }
+}
+
+// 静态注册所有优化器
+namespace
+{
+    struct OptimizerRegistrar
+    {
+        OptimizerRegistrar()
+        {
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<ConstantPropagation>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<AlgebraicSimplification>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<DeadCodeElimination>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<CommonSubexpressionElimination>());
+        }
+    } registrar;
 }
 
 void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
@@ -176,4 +197,68 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
             }
         }
     }
+}
+
+// ==================== 常量传播 (Constant Propagation) ====================
+// 思路：
+// 1. 识别输入端口上的常量值（0/1）
+// 2. 将常量沿着网表传播，替换使用该信号的 cell 输入
+// 3. 简化被常量驱动的 cell
+// 例如：A=1, B=0, Y = A & B -> Y = 1 & 0 -> Y = 0
+
+void ConstantPropagation::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现常量传播算法
+    // 提示：
+    // 1. 遍历所有模块
+    // 2. 识别输入端口上的常量信号（检查是否为 0 或 1）
+    // 3. 使用 map<string, int> 保存已知常量 signal -> value
+    // 4. 遍历所有 cell，根据已知常量简化输出
+    // 5. 如果 cell 输出变成常量，继续传播
+    // 注意：需要处理循环迭代直到没有新的常量产生
+}
+
+// ==================== 死代码消除 (Dead Code Elimination) ====================
+// 思路：
+// 1. 找出所有被使用的 wire（作为 cell 的输入或模块输出）
+// 2. 移除没有被使用的 cell 和 wire
+// 3. 迭代进行直到没有变化
+
+void DeadCodeElimination::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现死代码消除算法
+    // 提示：
+    // 1. 遍历所有模块
+    // 2. 第一步：收集所有被使用的信号
+    //    - 模块的输出端口都是被使用的
+    //    - cell 的所有输入端口都是被使用的
+    // 3. 第二步：标记未被使用的 cell（其所有输出端口都不被使用）
+    // 4. 第三步：删除未被使用的 cell，递归检查其输出是否变得无用
+    // 5. 第四步：删除无用的 wire
+    // 6. 迭代直到没有 cell 或 wire 被删除
+}
+
+// ==================== 代数简化 (Algebraic Simplification) ====================
+// 思路：
+// 应用布尔代数恒等式简化逻辑表达式
+// 例如：
+//   a & 1 = a        a | 0 = a
+//   a & 0 = 0        a | 1 = 1
+//   a & a = a        a | a = a
+//   a & ~a = 0       a | ~a = 1
+//   ~(~a) = a
+//   a ^ a = 0        a ^ 0 = a
+
+void AlgebraicSimplification::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现代数简化算法
+    // 提示：
+    // 1. 遍历所有模块中的所有 cell
+    // 2. 检查每个 cell 的输入：
+    //    - 如果输入是常量 0/1，应用相应的简化规则
+    //    - 如果两个输入相同 (a & a, a | a)，简化
+    //    - 如果两个输入互反 (a & ~a, a | ~a)，简化
+    // 3. 对于 NOT 门，检查输入是否本身是 NOT 的结果
+    // 4. 如果简化后输出是常量，替换为常量 cell
+    // 5. 使用辅助函数 isConstant(), getConstantValue() 判断和获取常量
 }

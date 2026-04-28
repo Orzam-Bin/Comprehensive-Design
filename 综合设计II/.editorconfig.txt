@@ -1,0 +1,10 @@
+root = true
+
+# 所有文件统一默认：UTF-8 with BOM
+[*]
+charset = utf-8-bom
+
+# 可选：配套换行、缩进（按需保留）
+end_of_line = crlf
+indent_size = 4
+insert_final_newline = true

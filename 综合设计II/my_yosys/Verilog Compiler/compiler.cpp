@@ -41,7 +41,7 @@ static void printDesign(const RTLIL::Design &design)
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl, bool forceExportDot)
+RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl, bool forceExportDot)
 {
     try
     {
@@ -57,10 +57,10 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         if (!quietMode)
         {
             std::cout << "\n===== Lexer 分析成功，Token 结果如下 =====" << std::endl;
-            for (const auto &token : token_after_lexer)
+            for (const auto& token : token_after_lexer)
             {
                 std::cout << "Token Type: " << token.type
-                          << ", Token Value: " << token.value << std::endl;
+                    << ", Token Value: " << token.value << std::endl;
             }
         }
 
@@ -69,7 +69,7 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         {
             std::cout << "\n开始 Parser 解析..." << std::endl;
         }
-        auto astRoot = parser.parse(token_after_lexer); // 现在是 unique_ptr
+        auto astRoot = parser.parse(token_after_lexer);
 
         if (!quietMode)
         {
@@ -82,7 +82,7 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         {
             std::cout << "\n开始 AST 转换为 RTLIL..." << std::endl;
         }
-        RTLIL::Design design = astToRtl.convert(std::move(astRoot)); // 转移所有权
+        RTLIL::Design design = astToRtl.convert(std::move(astRoot));
 
         if (!quietMode)
         {
@@ -95,40 +95,41 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
 
         if (!forceExportIl && !forceExportDot)
         {
-            auto askYesNo = [](const std::string &prompt) -> bool
-            {
-                while (true)
+            auto askYesNo = [](const std::string& prompt) -> bool
                 {
-                    std::cout << prompt;
-                    std::string input;
-                    if (!std::getline(std::cin, input))
+                    while (true)
                     {
-                        return false;
-                    }
+                        std::cout << prompt;
+                        std::string input;
+                        if (!std::getline(std::cin, input))
+                        {
+                            return false;
+                        }
 
-                    size_t first = input.find_first_not_of(" \t\r\n");
-                    if (first == std::string::npos)
-                    {
-                        return false;
-                    }
+                        size_t first = input.find_first_not_of(" \t\r\n");
+                        if (first == std::string::npos)
+                        {
+                            return false;
+                        }
 
-                    char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
-                    if (choice == 'y')
-                    {
-                        return true;
-                    }
-                    if (choice == 'n')
-                    {
-                        return false;
-                    }
+                        char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
+                        if (choice == 'y')
+                        {
+                            return true;
+                        }
+                        if (choice == 'n')
+                        {
+                            return false;
+                        }
 
-                    std::cout << "请输入 y 或 n。" << std::endl;
-                }
-            };
+                        std::cout << "请输入 y 或 n。" << std::endl;
+                    }
+                };
 
             shouldExportIl = askYesNo("\n是否生成 IL 文件? (y/n): ");
             shouldExportDot = askYesNo("是否生成 .dot 可视化文件? (y/n): ");
         }
+
         if (shouldExportIl)
         {
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
@@ -138,6 +139,7 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         {
             NetlistOptimizerManager optMgr;
             optMgr.registerOptimizer(std::make_unique<CommonSubexpressionElimination>());
+            optMgr.registerOptimizer(std::make_unique<DeadCodeElimination>());
             optMgr.runAll(design);
 
             std::string dotFilename = filePath.substr(0, filePath.find_last_of('.')) + ".dot";
@@ -145,7 +147,7 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         }
         return design;
     }
-    catch (const std::exception &e)
+    catch (const std::exception& e)
     {
         std::cerr << "\n编译过程中发生错误: " << e.what() << std::endl;
         return RTLIL::Design();

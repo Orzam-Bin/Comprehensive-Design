@@ -27,3 +27,10 @@ public:
     void optimize(RTLIL::Design& design) override;
     const char* name() const override { return "CommonSubexpressionElimination"; }
 };
+
+// 死代码消除优化器
+class DeadCodeElimination : public NetlistOptimizer {
+public:
+    void optimize(RTLIL::Design& design) override;
+    const char* name() const override { return "DeadCodeElimination"; }
+};

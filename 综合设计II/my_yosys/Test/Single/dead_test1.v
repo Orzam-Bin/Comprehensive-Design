@@ -1,0 +1,9 @@
+module top(a, b, y);
+  input a, b;
+  output y;
+
+  wire t1, t2;
+  assign t1 = (a & b) | (a & b);
+  assign t2 = (a & b) ^ (a & b);
+  assign y  = t1 | t2;
+endmodule

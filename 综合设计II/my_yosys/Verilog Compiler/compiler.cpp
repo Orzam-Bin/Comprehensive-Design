@@ -137,10 +137,14 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
         }
         if (shouldExportDot)
         {
+<<<<<<< HEAD
             NetlistOptimizerManager optMgr;
             optMgr.registerOptimizer(std::make_unique<CommonSubexpressionElimination>());
             optMgr.registerOptimizer(std::make_unique<DeadCodeElimination>());
             optMgr.runAll(design);
+=======
+            NetlistOptimizerManager::instance().runAll(design);
+>>>>>>> a735c0bf3c31eafb5f74f9ece79d3e77d4dbfcdb
 
             std::string dotFilename = filePath.substr(0, filePath.find_last_of('.')) + ".dot";
             NetPlotter::exportToDot(design, dotFilename);

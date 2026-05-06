@@ -224,18 +224,117 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
 // 2. 移除没有被使用的 cell 和 wire
 // 3. 迭代进行直到没有变化
 
-void DeadCodeElimination::optimize(RTLIL::Design &design)
+void DeadCodeElimination::optimize(RTLIL::Design& design)
 {
-    // TODO: 实现死代码消除算法
-    // 提示：
-    // 1. 遍历所有模块
-    // 2. 第一步：收集所有被使用的信号
-    //    - 模块的输出端口都是被使用的
-    //    - cell 的所有输入端口都是被使用的
-    // 3. 第二步：标记未被使用的 cell（其所有输出端口都不被使用）
-    // 4. 第三步：删除未被使用的 cell，递归检查其输出是否变得无用
-    // 5. 第四步：删除无用的 wire
-    // 6. 迭代直到没有 cell 或 wire 被删除
+    auto isOutputPortName = [](const std::string& p)
+        {
+            return p == "Y" || p == "Q" || p == "lhs";
+        };
+
+    auto getCellOutputSignal = [&](const RTLIL::Cell& cell) -> std::string
+        {
+            for (const auto& conn : cell.connections)
+            {
+                if (isOutputPortName(conn.first))
+                    return conn.second;
+            }
+            return "";
+        };
+
+    auto isInternalTempWire = [](const std::string& s)
+        {
+            return s.size() >= 4 && s.find("tmp_") != std::string::npos;
+        };
+
+    for (auto& module : design.modules)
+    {
+        // 6) 迭代直到没有变化
+        bool changedAny = true;
+        while (changedAny)
+        {
+            changedAny = false;
+
+            // 2) 第一步：收集被使用信号（根集合：所有非 tmp_ 的 wire）
+            std::unordered_map<std::string, size_t> driverOf;
+            driverOf.reserve(module.cells.size());
+
+            for (size_t i = 0; i < module.cells.size(); ++i)
+            {
+                std::string out = getCellOutputSignal(module.cells[i]);
+                if (!out.empty())
+                    driverOf[out] = i;
+            }
+
+            std::unordered_set<std::string> usedSignals;
+            usedSignals.reserve(module.wires.size() * 2);
+
+            for (const auto& w : module.wires)
+            {
+                if (!isInternalTempWire(w.name))
+                    usedSignals.insert(w.name);
+            }
+
+            // 2) 递归扩展：从 usedSignals回溯驱动，标记其输入为 used
+            bool grew = true;
+            while (grew)
+            {
+                grew = false;
+
+                std::vector<std::string> snapshot;
+                snapshot.reserve(usedSignals.size());
+                for (const auto& s : usedSignals)
+                    snapshot.push_back(s);
+
+                for (const auto& sig : snapshot)
+                {
+                    auto itDrv = driverOf.find(sig);
+                    if (itDrv == driverOf.end())
+                        continue;
+
+                    const RTLIL::Cell& cell = module.cells[itDrv->second];
+                    for (const auto& conn : cell.connections)
+                    {
+                        if (isOutputPortName(conn.first))
+                            continue;
+                        if (conn.second.empty())
+                            continue;
+
+                        if (usedSignals.insert(conn.second).second)
+                            grew = true;
+                    }
+                }
+            }
+
+            // 3) 第二步：标记并删除未使用 cell（输出不在 usedSignals）
+            size_t beforeCells = module.cells.size();
+            module.cells.erase(
+                std::remove_if(module.cells.begin(), module.cells.end(),
+                    [&](const RTLIL::Cell& cell)
+                    {
+                        std::string out = getCellOutputSignal(cell);
+                        if (out.empty())
+                            return false; // 保守：无输出不删
+                        return usedSignals.find(out) == usedSignals.end();
+                    }),
+                module.cells.end());
+            if (module.cells.size() != beforeCells)
+                changedAny = true;
+
+            // 5) 第四步：删除无用 wire（仅删除 tmp_ 且不在 usedSignals）
+            size_t beforeWires = module.wires.size();
+            module.wires.erase(
+                std::remove_if(module.wires.begin(), module.wires.end(),
+                    [&](const RTLIL::Wire& w)
+                    {
+                        if (!isInternalTempWire(w.name))
+                            return false;
+                        return usedSignals.find(w.name) == usedSignals.end();
+                    }),
+                module.wires.end());
+            if (module.wires.size() != beforeWires)
+                changedAny = true;
+        }
+    }
 }
 
 // ==================== 代数简化 (Algebraic Simplification) ====================

@@ -1,4 +1,4 @@
-#include "opt.h"
+﻿#include "opt.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
@@ -123,6 +123,9 @@ namespace
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<AlgebraicSimplification>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<DeadCodeElimination>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<CommonSubexpressionElimination>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<ConstantFolding>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<MuxTreeOptimization>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<PatternMatching>());
         }
     } registrar;
 }
@@ -206,37 +209,50 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
 // 3. 简化被常量驱动的 cell
 // 例如：A=1, B=0, Y = A & B -> Y = 1 & 0 -> Y = 0
 
-void ConstantPropagation::optimize(RTLIL::Design& design)
+void ConstantPropagation::optimize(RTLIL::Design &design)
 {
     // 局部工具函数
-    auto isPureNumber = [](const std::string& s) {
-        if (s.empty()) return false;
+    auto isPureNumber = [](const std::string &s)
+    {
+        if (s.empty())
+            return false;
         for (char c : s)
             if (!std::isdigit(static_cast<unsigned char>(c)))
                 return false;
         return true;
-        };
+    };
 
-    auto toInt = [](const std::string& s) -> long long {
-        try { return std::stoll(s); }
-        catch (...) { return 0; }
-        };
+    auto toInt = [](const std::string &s) -> long long
+    {
+        try
+        {
+            return std::stoll(s);
+        }
+        catch (...)
+        {
+            return 0;
+        }
+    };
 
     // 对每个模块单独处理
-    for (auto& module : design.modules)
+    for (auto &module : design.modules)
     {
         // 已知常量映射：signal -> value
         std::unordered_map<std::string, long long> constMap;
 
         // 初始识别：assign 类型，且 rhs 为常量的，记为已知常量
-        for (const auto& cell : module.cells) {
-            if (cell.type == "assign") {
+        for (const auto &cell : module.cells)
+        {
+            if (cell.type == "assign")
+            {
                 auto itR = cell.connections.find("rhs");
                 auto itL = cell.connections.find("lhs");
-                if (itR != cell.connections.end() && itL != cell.connections.end()) {
-                    const std::string& rhs = itR->second;
-                    const std::string& lhs = itL->second;
-                    if (isPureNumber(rhs)) {
+                if (itR != cell.connections.end() && itL != cell.connections.end())
+                {
+                    const std::string &rhs = itR->second;
+                    const std::string &lhs = itL->second;
+                    if (isPureNumber(rhs))
+                    {
                         constMap[lhs] = toInt(rhs);
                     }
                 }
@@ -245,134 +261,212 @@ void ConstantPropagation::optimize(RTLIL::Design& design)
 
         // 迭代传播直到不再产生新常量
         bool changed = true;
-        while (changed) {
+        while (changed)
+        {
             changed = false;
 
             // 1) 把已知常量替换为文本常量，方便后续判断
-            for (auto& cell : module.cells) {
-                for (auto& conn : cell.connections) {
-                    if (isOutputPortName(conn.first)) continue;
+            for (auto &cell : module.cells)
+            {
+                for (auto &conn : cell.connections)
+                {
+                    if (isOutputPortName(conn.first))
+                        continue;
                     auto it = constMap.find(conn.second);
-                    if (it != constMap.end()) {
+                    if (it != constMap.end())
+                    {
                         conn.second = std::to_string(it->second);
                     }
                 }
             }
 
             // 2) 尝试对每个 cell 求值为常量
-            for (const auto& cell : module.cells) {
+            for (const auto &cell : module.cells)
+            {
                 // 找到输出端信号
                 std::string outSig = getCellOutputSignal(cell);
-                if (outSig.empty()) continue;
-                if (constMap.find(outSig) != constMap.end()) continue; // 已知常量跳过
+                if (outSig.empty())
+                    continue;
+                if (constMap.find(outSig) != constMap.end())
+                    continue; // 已知常量跳过
 
                 // 收集输入（非输出端口）
                 std::vector<std::string> inputs;
-                for (const auto& conn : cell.connections) {
-                    if (isOutputPortName(conn.first)) continue;
+                for (const auto &conn : cell.connections)
+                {
+                    if (isOutputPortName(conn.first))
+                        continue;
                     if (!conn.second.empty())
                         inputs.push_back(conn.second);
                 }
 
                 // 判断是否全部为数字常量
                 bool allNum = !inputs.empty();
-                for (const auto& s : inputs) {
-                    if (!isPureNumber(s)) { allNum = false; break; }
+                for (const auto &s : inputs)
+                {
+                    if (!isPureNumber(s))
+                    {
+                        allNum = false;
+                        break;
+                    }
                 }
 
                 bool hasResult = false;
                 long long result = 0;
 
                 // 逐类型尝试求值（只在安全可决定时）
-                if (cell.type == "assign") {
-                    if (!inputs.empty() && isPureNumber(inputs[0])) {
+                if (cell.type == "assign")
+                {
+                    if (!inputs.empty() && isPureNumber(inputs[0]))
+                    {
                         hasResult = true;
                         result = toInt(inputs[0]);
                     }
                 }
-                else if (cell.type == "not") {
-                    if (!inputs.empty() && isPureNumber(inputs[0])) {
+                else if (cell.type == "not")
+                {
+                    if (!inputs.empty() && isPureNumber(inputs[0]))
+                    {
                         hasResult = true;
                         result = (toInt(inputs[0]) == 0) ? 1 : 0;
                     }
                 }
-                else if (cell.type == "and") {
-                    if (!inputs.empty()) {
+                else if (cell.type == "and")
+                {
+                    if (!inputs.empty())
+                    {
                         // 若有任何输入为 0，则为 0；否则若全为数字，计算按位与
                         bool anyZero = false;
-                        for (const auto& s : inputs) {
-                            if (isPureNumber(s) && toInt(s) == 0) { anyZero = true; break; }
+                        for (const auto &s : inputs)
+                        {
+                            if (isPureNumber(s) && toInt(s) == 0)
+                            {
+                                anyZero = true;
+                                break;
+                            }
                         }
-                        if (anyZero) { hasResult = true; result = 0; }
-                        else if (allNum) {
+                        if (anyZero)
+                        {
+                            hasResult = true;
+                            result = 0;
+                        }
+                        else if (allNum)
+                        {
                             long long acc = ~0LL;
-                            for (const auto& s : inputs) acc &= toInt(s);
-                            hasResult = true; result = acc;
+                            for (const auto &s : inputs)
+                                acc &= toInt(s);
+                            hasResult = true;
+                            result = acc;
                         }
                     }
                 }
-                else if (cell.type == "or") {
-                    if (!inputs.empty()) {
+                else if (cell.type == "or")
+                {
+                    if (!inputs.empty())
+                    {
                         // 若有任何输入非 0，则结果至少为 1；若全为数字，计算按位或
                         bool anyNonZero = false;
-                        for (const auto& s : inputs) {
-                            if (isPureNumber(s) && toInt(s) != 0) { anyNonZero = true; break; }
+                        for (const auto &s : inputs)
+                        {
+                            if (isPureNumber(s) && toInt(s) != 0)
+                            {
+                                anyNonZero = true;
+                                break;
+                            }
                         }
-                        if (anyNonZero) { hasResult = true; result = 1; }
-                        else if (allNum) {
+                        if (anyNonZero)
+                        {
+                            hasResult = true;
+                            result = 1;
+                        }
+                        else if (allNum)
+                        {
                             long long acc = 0;
-                            for (const auto& s : inputs) acc |= toInt(s);
-                            hasResult = true; result = acc;
+                            for (const auto &s : inputs)
+                                acc |= toInt(s);
+                            hasResult = true;
+                            result = acc;
                         }
                     }
                 }
-                else if (cell.type == "xor") {
-                    if (allNum) {
+                else if (cell.type == "xor")
+                {
+                    if (allNum)
+                    {
                         long long acc = 0;
-                        for (const auto& s : inputs) acc ^= toInt(s);
-                        hasResult = true; result = acc;
+                        for (const auto &s : inputs)
+                            acc ^= toInt(s);
+                        hasResult = true;
+                        result = acc;
                     }
                 }
-                else if (cell.type == "eq") {
-                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1])) {
+                else if (cell.type == "eq")
+                {
+                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1]))
+                    {
                         hasResult = true;
                         result = (toInt(inputs[0]) == toInt(inputs[1])) ? 1 : 0;
                     }
                 }
-                else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div") {
-                    if (allNum) {
+                else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div")
+                {
+                    if (allNum)
+                    {
                         long long acc = toInt(inputs[0]);
-                        if (cell.type == "add") {
-                            for (size_t i = 1; i < inputs.size(); ++i) acc += toInt(inputs[i]);
+                        if (cell.type == "add")
+                        {
+                            for (size_t i = 1; i < inputs.size(); ++i)
+                                acc += toInt(inputs[i]);
                         }
-                        else if (cell.type == "sub") {
-                            for (size_t i = 1; i < inputs.size(); ++i) acc -= toInt(inputs[i]);
+                        else if (cell.type == "sub")
+                        {
+                            for (size_t i = 1; i < inputs.size(); ++i)
+                                acc -= toInt(inputs[i]);
                         }
-                        else if (cell.type == "mul") {
-                            for (size_t i = 1; i < inputs.size(); ++i) acc *= toInt(inputs[i]);
+                        else if (cell.type == "mul")
+                        {
+                            for (size_t i = 1; i < inputs.size(); ++i)
+                                acc *= toInt(inputs[i]);
                         }
-                        else if (cell.type == "div") {
+                        else if (cell.type == "div")
+                        {
                             bool divByZero = false;
-                            for (size_t i = 1; i < inputs.size(); ++i) {
+                            for (size_t i = 1; i < inputs.size(); ++i)
+                            {
                                 long long v = toInt(inputs[i]);
-                                if (v == 0) { divByZero = true; break; }
+                                if (v == 0)
+                                {
+                                    divByZero = true;
+                                    break;
+                                }
                                 acc /= v;
                             }
-                            if (divByZero) { continue; }
+                            if (divByZero)
+                            {
+                                continue;
+                            }
                         }
-                        hasResult = true; result = acc;
+                        hasResult = true;
+                        result = acc;
                     }
                 }
-                else if (cell.type == "shl") {
-                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1])) {
+                else if (cell.type == "shl")
+                {
+                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1]))
+                    {
                         long long v = toInt(inputs[0]);
                         long long s = toInt(inputs[1]);
-                        if (s >= 0 && s < 63) { hasResult = true; result = (v << s); }
+                        if (s >= 0 && s < 63)
+                        {
+                            hasResult = true;
+                            result = (v << s);
+                        }
                     }
                 }
                 // 其它类型暂不处理
 
-                if (hasResult) {
+                if (hasResult)
+                {
                     // 记录新发现的常量，下一轮继续传播
                     constMap[outSig] = result;
                     changed = true;
@@ -381,12 +475,17 @@ void ConstantPropagation::optimize(RTLIL::Design& design)
         } // while changed
 
         // 最后将模块中所有对已知常量信号的引用替换为常量文字
-        if (!constMap.empty()) {
-            for (auto& cell : module.cells) {
-                for (auto& conn : cell.connections) {
-                    if (isOutputPortName(conn.first)) continue;
+        if (!constMap.empty())
+        {
+            for (auto &cell : module.cells)
+            {
+                for (auto &conn : cell.connections)
+                {
+                    if (isOutputPortName(conn.first))
+                        continue;
                     auto it = constMap.find(conn.second);
-                    if (it != constMap.end()) {
+                    if (it != constMap.end())
+                    {
                         conn.second = std::to_string(it->second);
                     }
                 }
@@ -401,29 +500,29 @@ void ConstantPropagation::optimize(RTLIL::Design& design)
 // 2. 移除没有被使用的 cell 和 wire
 // 3. 迭代进行直到没有变化
 
-void DeadCodeElimination::optimize(RTLIL::Design& design)
+void DeadCodeElimination::optimize(RTLIL::Design &design)
 {
-    auto isOutputPortName = [](const std::string& p)
-        {
-            return p == "Y" || p == "Q" || p == "lhs";
-        };
+    auto isOutputPortName = [](const std::string &p)
+    {
+        return p == "Y" || p == "Q" || p == "lhs";
+    };
 
-    auto getCellOutputSignal = [&](const RTLIL::Cell& cell) -> std::string
+    auto getCellOutputSignal = [&](const RTLIL::Cell &cell) -> std::string
+    {
+        for (const auto &conn : cell.connections)
         {
-            for (const auto& conn : cell.connections)
-            {
-                if (isOutputPortName(conn.first))
-                    return conn.second;
-            }
-            return "";
-        };
+            if (isOutputPortName(conn.first))
+                return conn.second;
+        }
+        return "";
+    };
 
-    auto isInternalTempWire = [](const std::string& s)
-        {
-            return s.size() >= 4 && s.find("tmp_") != std::string::npos;
-        };
+    auto isInternalTempWire = [](const std::string &s)
+    {
+        return s.size() >= 4 && s.find("tmp_") != std::string::npos;
+    };
 
-    for (auto& module : design.modules)
+    for (auto &module : design.modules)
     {
         // 6) 迭代直到没有变化
         bool changedAny = true;
@@ -445,7 +544,7 @@ void DeadCodeElimination::optimize(RTLIL::Design& design)
             std::unordered_set<std::string> usedSignals;
             usedSignals.reserve(module.wires.size() * 2);
 
-            for (const auto& w : module.wires)
+            for (const auto &w : module.wires)
             {
                 if (!isInternalTempWire(w.name))
                     usedSignals.insert(w.name);
@@ -459,17 +558,17 @@ void DeadCodeElimination::optimize(RTLIL::Design& design)
 
                 std::vector<std::string> snapshot;
                 snapshot.reserve(usedSignals.size());
-                for (const auto& s : usedSignals)
+                for (const auto &s : usedSignals)
                     snapshot.push_back(s);
 
-                for (const auto& sig : snapshot)
+                for (const auto &sig : snapshot)
                 {
                     auto itDrv = driverOf.find(sig);
                     if (itDrv == driverOf.end())
                         continue;
 
-                    const RTLIL::Cell& cell = module.cells[itDrv->second];
-                    for (const auto& conn : cell.connections)
+                    const RTLIL::Cell &cell = module.cells[itDrv->second];
+                    for (const auto &conn : cell.connections)
                     {
                         if (isOutputPortName(conn.first))
                             continue;
@@ -486,13 +585,13 @@ void DeadCodeElimination::optimize(RTLIL::Design& design)
             size_t beforeCells = module.cells.size();
             module.cells.erase(
                 std::remove_if(module.cells.begin(), module.cells.end(),
-                    [&](const RTLIL::Cell& cell)
-                    {
-                        std::string out = getCellOutputSignal(cell);
-                        if (out.empty())
-                            return false; // 保守：无输出不删
-                        return usedSignals.find(out) == usedSignals.end();
-                    }),
+                               [&](const RTLIL::Cell &cell)
+                               {
+                                   std::string out = getCellOutputSignal(cell);
+                                   if (out.empty())
+                                       return false; // 保守：无输出不删
+                                   return usedSignals.find(out) == usedSignals.end();
+                               }),
                 module.cells.end());
             if (module.cells.size() != beforeCells)
                 changedAny = true;
@@ -501,12 +600,12 @@ void DeadCodeElimination::optimize(RTLIL::Design& design)
             size_t beforeWires = module.wires.size();
             module.wires.erase(
                 std::remove_if(module.wires.begin(), module.wires.end(),
-                    [&](const RTLIL::Wire& w)
-                    {
-                        if (!isInternalTempWire(w.name))
-                            return false;
-                        return usedSignals.find(w.name) == usedSignals.end();
-                    }),
+                               [&](const RTLIL::Wire &w)
+                               {
+                                   if (!isInternalTempWire(w.name))
+                                       return false;
+                                   return usedSignals.find(w.name) == usedSignals.end();
+                               }),
                 module.wires.end());
             if (module.wires.size() != beforeWires)
                 changedAny = true;
@@ -537,4 +636,74 @@ void AlgebraicSimplification::optimize(RTLIL::Design &design)
     // 3. 对于 NOT 门，检查输入是否本身是 NOT 的结果
     // 4. 如果简化后输出是常量，替换为常量 cell
     // 5. 使用辅助函数 isConstant(), getConstantValue() 判断和获取常量
+}
+
+// ==================== ConstantFolding: 常量折叠 ====================
+// 思路：
+// 1. 完全常量折叠：当所有输入均为常数时直接计算结果
+// 2. 部分常量折叠：当部分输入为常数且能确定输出值时，如 AND(0, x) 简化为 0
+// 3. 采用 while 循环迭代执行，直到电路状态不再发生变化
+
+void ConstantFolding::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现常量折叠算法
+    // 提示：
+    // 1. 遍历所有模块
+    // 2. 使用 while 循环迭代，直到没有变化
+    // 3. 完全常量折叠：检查所有输入是否为常量，若是则计算结果并替换输出，删除该cell
+    // 4. 部分常量折叠：根据操作符类型处理常量输入
+    //    - and: 0 & x = 0, 1 & x = x
+    //    - or:  1 | x = 1, 0 | x = x
+    //    - not: ~1 = 0, ~0 = 1
+    //    - add/sub: 0 +/- x = x
+    // 5. 需要辅助函数判断是否为常量、解析常量值、计算结果
+    // 6. 简化后若产生新的常量，继续迭代传播
+}
+
+// ==================== MuxTreeOptimization: MUX树优化 ====================
+// 思路：
+// 1. 分析控制信号的逻辑关系和取值范围
+// 2. 识别在任何路径下都不可能被选中的数据输入端口
+// 3. 一旦确认某个分支恒为"假"或不可达，便将其安全移除
+// 4. 将对应的 MUX 节点替换为更简单的连线或常量
+// 例如：y = a ? (a ? b : c) : d 优化为 y = a ? b : d
+
+void MuxTreeOptimization::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现MUX树优化算法
+    // 提示：
+    // 1. 遍历所有模块
+    // 2. 查找 MUX 类型的 cell（type == "mux"）
+    // 3. 消除无效分支：
+    //    - MUX(A, B, 1'b0) -> A
+    //    - MUX(A, B, 1'b1) -> B
+    // 4. 简化冗余选择：
+    //    - MUX(A, B, A) -> A & B  （或根据具体情况简化）
+    //    - MUX(A, B, B) -> A & B
+    // 5. 嵌套MUX优化：
+    //    - MUX(MUX(B, C, A), D, A) 其中内层A=外层A -> MUX(B, D, A)
+    // 6. 使用迭代直到没有变化
+}
+
+// ==================== PatternMatching: 基于模式匹配的逻辑重构 ====================
+// 思路：
+// 1. 为电路中的每个节点生成包含少量输入（通常为4-5个）的"切割"（Cut）
+// 2. 将这些切割与预定义的优化模式库进行匹配
+// 3. 寻找逻辑功能等价但结构更优的替代方案
+// 4. 替换后更新网络结构并迭代执行
+
+void PatternMatching::optimize(RTLIL::Design &design)
+{
+    // TODO: 实现基于模式匹配的逻辑重构算法
+    // 提示：
+    // 1. 遍历所有模块
+    // 2. 定义基本模式库（可按优先级实现）：
+    //    - 幂等律：a & a -> a, a | a -> a
+    //    - 互补律：a & ~a -> 0, a | ~a -> 1
+    //    - 等幂：a ^ a -> 0, a ^ 0 -> a
+    //    - 吸收律：a & (a | b) -> a, a | (a & b) -> a
+    //    - 分配律：(a & b) | (a & c) -> a & (b | c)
+    // 3. 对每个 cell 检查是否符合某种模式
+    // 4. 如果匹配，替换为更优的结构
+    // 5. 迭代执行直到没有变化
 }

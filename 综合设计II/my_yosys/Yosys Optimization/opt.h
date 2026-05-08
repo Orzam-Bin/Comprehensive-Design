@@ -58,4 +58,26 @@ public:
     const char *name() const override { return "AlgebraicSimplification"; }
 };
 
+// 常量折叠优化器
+class ConstantFolding : public NetlistOptimizer
+{
+public:
+    void optimize(RTLIL::Design &design) override;
+    const char *name() const override { return "ConstantFolding"; }
+};
 
+// MUX树优化器
+class MuxTreeOptimization : public NetlistOptimizer
+{
+public:
+    void optimize(RTLIL::Design &design) override;
+    const char *name() const override { return "MuxTreeOptimization"; }
+};
+
+// 模式匹配优化器
+class PatternMatching : public NetlistOptimizer
+{
+public:
+    void optimize(RTLIL::Design &design) override;
+    const char *name() const override { return "PatternMatching"; }
+};

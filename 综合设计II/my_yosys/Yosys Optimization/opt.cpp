@@ -206,16 +206,193 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
 // 3. 简化被常量驱动的 cell
 // 例如：A=1, B=0, Y = A & B -> Y = 1 & 0 -> Y = 0
 
-void ConstantPropagation::optimize(RTLIL::Design &design)
+void ConstantPropagation::optimize(RTLIL::Design& design)
 {
-    // TODO: 实现常量传播算法
-    // 提示：
-    // 1. 遍历所有模块
-    // 2. 识别输入端口上的常量信号（检查是否为 0 或 1）
-    // 3. 使用 map<string, int> 保存已知常量 signal -> value
-    // 4. 遍历所有 cell，根据已知常量简化输出
-    // 5. 如果 cell 输出变成常量，继续传播
-    // 注意：需要处理循环迭代直到没有新的常量产生
+    // 局部工具函数
+    auto isPureNumber = [](const std::string& s) {
+        if (s.empty()) return false;
+        for (char c : s)
+            if (!std::isdigit(static_cast<unsigned char>(c)))
+                return false;
+        return true;
+        };
+
+    auto toInt = [](const std::string& s) -> long long {
+        try { return std::stoll(s); }
+        catch (...) { return 0; }
+        };
+
+    // 对每个模块单独处理
+    for (auto& module : design.modules)
+    {
+        // 已知常量映射：signal -> value
+        std::unordered_map<std::string, long long> constMap;
+
+        // 初始识别：assign 类型，且 rhs 为常量的，记为已知常量
+        for (const auto& cell : module.cells) {
+            if (cell.type == "assign") {
+                auto itR = cell.connections.find("rhs");
+                auto itL = cell.connections.find("lhs");
+                if (itR != cell.connections.end() && itL != cell.connections.end()) {
+                    const std::string& rhs = itR->second;
+                    const std::string& lhs = itL->second;
+                    if (isPureNumber(rhs)) {
+                        constMap[lhs] = toInt(rhs);
+                    }
+                }
+            }
+        }
+
+        // 迭代传播直到不再产生新常量
+        bool changed = true;
+        while (changed) {
+            changed = false;
+
+            // 1) 把已知常量替换为文本常量，方便后续判断
+            for (auto& cell : module.cells) {
+                for (auto& conn : cell.connections) {
+                    if (isOutputPortName(conn.first)) continue;
+                    auto it = constMap.find(conn.second);
+                    if (it != constMap.end()) {
+                        conn.second = std::to_string(it->second);
+                    }
+                }
+            }
+
+            // 2) 尝试对每个 cell 求值为常量
+            for (const auto& cell : module.cells) {
+                // 找到输出端信号
+                std::string outSig = getCellOutputSignal(cell);
+                if (outSig.empty()) continue;
+                if (constMap.find(outSig) != constMap.end()) continue; // 已知常量跳过
+
+                // 收集输入（非输出端口）
+                std::vector<std::string> inputs;
+                for (const auto& conn : cell.connections) {
+                    if (isOutputPortName(conn.first)) continue;
+                    if (!conn.second.empty())
+                        inputs.push_back(conn.second);
+                }
+
+                // 判断是否全部为数字常量
+                bool allNum = !inputs.empty();
+                for (const auto& s : inputs) {
+                    if (!isPureNumber(s)) { allNum = false; break; }
+                }
+
+                bool hasResult = false;
+                long long result = 0;
+
+                // 逐类型尝试求值（只在安全可决定时）
+                if (cell.type == "assign") {
+                    if (!inputs.empty() && isPureNumber(inputs[0])) {
+                        hasResult = true;
+                        result = toInt(inputs[0]);
+                    }
+                }
+                else if (cell.type == "not") {
+                    if (!inputs.empty() && isPureNumber(inputs[0])) {
+                        hasResult = true;
+                        result = (toInt(inputs[0]) == 0) ? 1 : 0;
+                    }
+                }
+                else if (cell.type == "and") {
+                    if (!inputs.empty()) {
+                        // 若有任何输入为 0，则为 0；否则若全为数字，计算按位与
+                        bool anyZero = false;
+                        for (const auto& s : inputs) {
+                            if (isPureNumber(s) && toInt(s) == 0) { anyZero = true; break; }
+                        }
+                        if (anyZero) { hasResult = true; result = 0; }
+                        else if (allNum) {
+                            long long acc = ~0LL;
+                            for (const auto& s : inputs) acc &= toInt(s);
+                            hasResult = true; result = acc;
+                        }
+                    }
+                }
+                else if (cell.type == "or") {
+                    if (!inputs.empty()) {
+                        // 若有任何输入非 0，则结果至少为 1；若全为数字，计算按位或
+                        bool anyNonZero = false;
+                        for (const auto& s : inputs) {
+                            if (isPureNumber(s) && toInt(s) != 0) { anyNonZero = true; break; }
+                        }
+                        if (anyNonZero) { hasResult = true; result = 1; }
+                        else if (allNum) {
+                            long long acc = 0;
+                            for (const auto& s : inputs) acc |= toInt(s);
+                            hasResult = true; result = acc;
+                        }
+                    }
+                }
+                else if (cell.type == "xor") {
+                    if (allNum) {
+                        long long acc = 0;
+                        for (const auto& s : inputs) acc ^= toInt(s);
+                        hasResult = true; result = acc;
+                    }
+                }
+                else if (cell.type == "eq") {
+                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1])) {
+                        hasResult = true;
+                        result = (toInt(inputs[0]) == toInt(inputs[1])) ? 1 : 0;
+                    }
+                }
+                else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div") {
+                    if (allNum) {
+                        long long acc = toInt(inputs[0]);
+                        if (cell.type == "add") {
+                            for (size_t i = 1; i < inputs.size(); ++i) acc += toInt(inputs[i]);
+                        }
+                        else if (cell.type == "sub") {
+                            for (size_t i = 1; i < inputs.size(); ++i) acc -= toInt(inputs[i]);
+                        }
+                        else if (cell.type == "mul") {
+                            for (size_t i = 1; i < inputs.size(); ++i) acc *= toInt(inputs[i]);
+                        }
+                        else if (cell.type == "div") {
+                            bool divByZero = false;
+                            for (size_t i = 1; i < inputs.size(); ++i) {
+                                long long v = toInt(inputs[i]);
+                                if (v == 0) { divByZero = true; break; }
+                                acc /= v;
+                            }
+                            if (divByZero) { continue; }
+                        }
+                        hasResult = true; result = acc;
+                    }
+                }
+                else if (cell.type == "shl") {
+                    if (inputs.size() >= 2 && isPureNumber(inputs[0]) && isPureNumber(inputs[1])) {
+                        long long v = toInt(inputs[0]);
+                        long long s = toInt(inputs[1]);
+                        if (s >= 0 && s < 63) { hasResult = true; result = (v << s); }
+                    }
+                }
+                // 其它类型暂不处理
+
+                if (hasResult) {
+                    // 记录新发现的常量，下一轮继续传播
+                    constMap[outSig] = result;
+                    changed = true;
+                }
+            } // for each cell
+        } // while changed
+
+        // 最后将模块中所有对已知常量信号的引用替换为常量文字
+        if (!constMap.empty()) {
+            for (auto& cell : module.cells) {
+                for (auto& conn : cell.connections) {
+                    if (isOutputPortName(conn.first)) continue;
+                    auto it = constMap.find(conn.second);
+                    if (it != constMap.end()) {
+                        conn.second = std::to_string(it->second);
+                    }
+                }
+            }
+        }
+    } // for each module
 }
 
 // ==================== 死代码消除 (Dead Code Elimination) ====================

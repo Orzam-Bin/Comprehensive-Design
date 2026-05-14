@@ -138,11 +138,9 @@
     <None Include="Test\Single\single_test_5.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
-    <None Include="..\..\README.md" />
     <None Include="Test\Single\single_test_6.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
-    <None Include=".gitignore" />
     <None Include="Test\Single\single_test_7.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
@@ -158,38 +156,9 @@
     <None Include="Test\Single\single_test_13.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
-    <None Include="Target\test1.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test2.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test3.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test4.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test5.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test6.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test7.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test8.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test11.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test12.dot">
-      <Filter>资源文件\Target</Filter>
-    </None>
-    <None Include="Target\test13.dot">
-      <Filter>资源文件\Target</Filter>
+    <None Include="Test\Single\single_test_14.v" />
+    <None Include="Test\Single\single_test_15.v">
+      <Filter>资源文件\Test\Single</Filter>
     </None>
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-// Test: ³Ë³ıÔËËã (* /)
+ï»¿// Test: ä¹˜é™¤è¿ç®— (* /)
 
 module single_test_muldiv;
 

@@ -211,8 +211,10 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
 
 void ConstantPropagation::optimize(RTLIL::Design &design)
 {
-    auto isPureDigits = [](const std::string& s) -> bool {
-        if (s.empty()) return false;
+    auto isPureDigits = [](const std::string &s) -> bool
+    {
+        if (s.empty())
+            return false;
         for (char c : s)
             if (!std::isdigit(static_cast<unsigned char>(c)))
                 return false;
@@ -220,56 +222,95 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
     };
 
     // 解析常量表达（支持纯十进制、宽度标注、二进制与十六进制表示）
-    auto parseConstant = [&](const std::string& s, long long& outVal) -> bool {
-        if (s.empty()) return false;
-        if (isPureDigits(s)) {
-            try { outVal = std::stoll(s); return true; }
-            catch (...) { return false; }
+    auto parseConstant = [&](const std::string &s, long long &outVal) -> bool
+    {
+        if (s.empty())
+            return false;
+        if (isPureDigits(s))
+        {
+            try
+            {
+                outVal = std::stoll(s);
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
         }
         size_t q = s.find('\'');
-        if (q != std::string::npos && q + 1 < s.size()) {
+        if (q != std::string::npos && q + 1 < s.size())
+        {
             std::string tail = s.substr(q + 1);
-            if ((tail[0] == 'b' || tail[0] == 'B') && tail.size() > 1) {
+            if ((tail[0] == 'b' || tail[0] == 'B') && tail.size() > 1)
+            {
                 long long acc = 0;
-                for (size_t i = 1; i < tail.size(); ++i) {
+                for (size_t i = 1; i < tail.size(); ++i)
+                {
                     char c = tail[i];
-                    if (c == '0' || c == '1') acc = (acc << 1) + (c - '0');
-                    else return false;
+                    if (c == '0' || c == '1')
+                        acc = (acc << 1) + (c - '0');
+                    else
+                        return false;
                 }
                 outVal = acc;
                 return true;
             }
-            if ((tail[0] == 'h' || tail[0] == 'H') && tail.size() > 1) {
-                try { outVal = std::stoll(tail.substr(1), nullptr, 16); return true; }
-                catch (...) { return false; }
+            if ((tail[0] == 'h' || tail[0] == 'H') && tail.size() > 1)
+            {
+                try
+                {
+                    outVal = std::stoll(tail.substr(1), nullptr, 16);
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
             }
-            if (isPureDigits(tail)) {
-                try { outVal = std::stoll(tail); return true; }
-                catch (...) { return false; }
+            if (isPureDigits(tail))
+            {
+                try
+                {
+                    outVal = std::stoll(tail);
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
             }
         }
         return false;
-        };
+    };
 
-    auto formatConst = [](long long v) -> std::string { return std::to_string(v); };
+    auto formatConst = [](long long v) -> std::string
+    { return std::to_string(v); };
 
-    auto isInternalTempWire = [](const std::string& s) { return s.size() >= 4 && s.find("tmp_") != std::string::npos; };
+    auto isInternalTempWire = [](const std::string &s)
+    { return s.size() >= 4 && s.find("tmp_") != std::string::npos; };
 
     // 对每个模块做完整的常量传播 + 基础代数化简 + 局部死代码消除，直到收敛
-    for (auto& module : design.modules) {
+    for (auto &module : design.modules)
+    {
         bool moduleChanged = true;
-        while (moduleChanged) {
+        while (moduleChanged)
+        {
             moduleChanged = false;
 
             // 1) 建立常量映射：从已有 assign 常量开始
             std::unordered_map<std::string, long long> constMap;
-            for (const auto& cell : module.cells) {
-                if (cell.type == "assign") {
+            for (const auto &cell : module.cells)
+            {
+                if (cell.type == "assign")
+                {
                     auto itL = cell.connections.find("lhs");
                     auto itR = cell.connections.find("rhs");
-                    if (itL != cell.connections.end() && itR != cell.connections.end()) {
+                    if (itL != cell.connections.end() && itR != cell.connections.end())
+                    {
                         long long v = 0;
-                        if (parseConstant(itR->second, v)) {
+                        if (parseConstant(itR->second, v))
+                        {
                             constMap[itL->second] = v;
                         }
                     }
@@ -277,15 +318,20 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
             }
 
             bool changed = true;
-            while (changed) {
+            while (changed)
+            {
                 changed = false;
 
                 // 用已知常量替换输入
-                for (auto& cell : module.cells) {
-                    for (auto& conn : cell.connections) {
-                        if (isOutputPortName(conn.first)) continue;
+                for (auto &cell : module.cells)
+                {
+                    for (auto &conn : cell.connections)
+                    {
+                        if (isOutputPortName(conn.first))
+                            continue;
                         auto it = constMap.find(conn.second);
-                        if (it != constMap.end()) {
+                        if (it != constMap.end())
+                        {
                             conn.second = formatConst(it->second);
                             changed = true;
                         }
@@ -293,27 +339,38 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                 }
 
                 // 遍历 cells，尝试直接求常量或进行代数化简
-                for (size_t ci = 0; ci < module.cells.size(); ++ci) {
-                    RTLIL::Cell& cell = module.cells[ci];
+                for (size_t ci = 0; ci < module.cells.size(); ++ci)
+                {
+                    RTLIL::Cell &cell = module.cells[ci];
                     std::string outSig = getCellOutputSignal(cell);
-                    if (outSig.empty()) continue;
-                    if (constMap.find(outSig) != constMap.end()) continue;
+                    if (outSig.empty())
+                        continue;
+                    if (constMap.find(outSig) != constMap.end())
+                        continue;
 
                     // 收集输入（非输出端口）
                     std::vector<std::pair<std::string, std::string>> inputs;
-                    for (const auto& conn : cell.connections) {
-                        if (isOutputPortName(conn.first)) continue;
+                    for (const auto &conn : cell.connections)
+                    {
+                        if (isOutputPortName(conn.first))
+                            continue;
                         inputs.emplace_back(conn.first, conn.second);
                     }
-                    if (inputs.empty()) continue;
+                    if (inputs.empty())
+                        continue;
 
                     // 检查是否所有输入为常量
                     std::vector<long long> nums;
                     nums.reserve(inputs.size());
                     bool allConst = true;
-                    for (auto& p : inputs) {
+                    for (auto &p : inputs)
+                    {
                         long long v = 0;
-                        if (!parseConstant(p.second, v)) { allConst = false; break; }
+                        if (!parseConstant(p.second, v))
+                        {
+                            allConst = false;
+                            break;
+                        }
                         nums.push_back(v);
                     }
 
@@ -321,59 +378,97 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                     bool determined = false;
                     long long value = 0;
 
-                    if (allConst) {
-                        if (cell.type == "not") {
+                    if (allConst)
+                    {
+                        if (cell.type == "not")
+                        {
                             value = (nums[0] == 0) ? 1 : 0;
                             determined = true;
                         }
-                        else if (cell.type == "and") {
+                        else if (cell.type == "and")
+                        {
                             long long acc = ~0LL;
-                            for (auto v : nums) acc &= v;
-                            value = acc; determined = true;
+                            for (auto v : nums)
+                                acc &= v;
+                            value = acc;
+                            determined = true;
                         }
-                        else if (cell.type == "or") {
+                        else if (cell.type == "or")
+                        {
                             long long acc = 0;
-                            for (auto v : nums) acc |= v;
-                            value = acc; determined = true;
+                            for (auto v : nums)
+                                acc |= v;
+                            value = acc;
+                            determined = true;
                         }
-                        else if (cell.type == "xor") {
+                        else if (cell.type == "xor")
+                        {
                             long long acc = 0;
-                            for (auto v : nums) acc ^= v;
-                            value = acc; determined = true;
+                            for (auto v : nums)
+                                acc ^= v;
+                            value = acc;
+                            determined = true;
                         }
-                        else if (cell.type == "eq" && nums.size() >= 2) {
-                            value = (nums[0] == nums[1]) ? 1 : 0; determined = true;
+                        else if (cell.type == "eq" && nums.size() >= 2)
+                        {
+                            value = (nums[0] == nums[1]) ? 1 : 0;
+                            determined = true;
                         }
-                        else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div") {
+                        else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div")
+                        {
                             long long acc = nums[0];
                             bool safe = true;
-                            if (cell.type == "add") {
-                                for (size_t k = 1; k < nums.size(); ++k) acc += nums[k];
+                            if (cell.type == "add")
+                            {
+                                for (size_t k = 1; k < nums.size(); ++k)
+                                    acc += nums[k];
                             }
-                            else if (cell.type == "sub") {
-                                for (size_t k = 1; k < nums.size(); ++k) acc -= nums[k];
+                            else if (cell.type == "sub")
+                            {
+                                for (size_t k = 1; k < nums.size(); ++k)
+                                    acc -= nums[k];
                             }
-                            else if (cell.type == "mul") {
-                                for (size_t k = 1; k < nums.size(); ++k) acc *= nums[k];
+                            else if (cell.type == "mul")
+                            {
+                                for (size_t k = 1; k < nums.size(); ++k)
+                                    acc *= nums[k];
                             }
-                            else { // div
-                                for (size_t k = 1; k < nums.size(); ++k) {
-                                    if (nums[k] == 0) { safe = false; break; }
+                            else
+                            { // div
+                                for (size_t k = 1; k < nums.size(); ++k)
+                                {
+                                    if (nums[k] == 0)
+                                    {
+                                        safe = false;
+                                        break;
+                                    }
                                     acc /= nums[k];
                                 }
                             }
-                            if (safe) { value = acc; determined = true; }
+                            if (safe)
+                            {
+                                value = acc;
+                                determined = true;
+                            }
                         }
-                        else if (cell.type == "shl" && nums.size() >= 2) {
+                        else if (cell.type == "shl" && nums.size() >= 2)
+                        {
                             long long s = nums[1];
-                            if (s >= 0 && s < 63) { value = (nums[0] << s); determined = true; }
+                            if (s >= 0 && s < 63)
+                            {
+                                value = (nums[0] << s);
+                                determined = true;
+                            }
                         }
-                        else if (cell.type == "assign") {
-                            value = nums[0]; determined = true;
+                        else if (cell.type == "assign")
+                        {
+                            value = nums[0];
+                            determined = true;
                         }
                     }
 
-                    if (determined) {
+                    if (determined)
+                    {
                         constMap[outSig] = value;
                         changed = true;
                         continue;
@@ -385,76 +480,136 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
 
                     // 快速检查 0/1 常量存在性
                     bool foundZero = false, foundOne = false;
-                    for (auto& p : inputs) {
+                    for (auto &p : inputs)
+                    {
                         long long v = 0;
-                        if (parseConstant(p.second, v)) {
-                            if (v == 0) foundZero = true;
-                            if (v == 1) foundOne = true;
+                        if (parseConstant(p.second, v))
+                        {
+                            if (v == 0)
+                                foundZero = true;
+                            if (v == 1)
+                                foundOne = true;
                         }
                     }
 
-                    if (cell.type == "and") {
-                        if (foundZero) { constMap[outSig] = 0; changed = true; continue; }
-                        if (foundOne) {
+                    if (cell.type == "and")
+                    {
+                        if (foundZero)
+                        {
+                            constMap[outSig] = 0;
+                            changed = true;
+                            continue;
+                        }
+                        if (foundOne)
+                        {
                             // remove 1s: if remaining single -> assign
                             std::vector<std::string> remain;
-                            for (auto& p : inputs) {
+                            for (auto &p : inputs)
+                            {
                                 long long v = 0;
-                                if (parseConstant(p.second, v) && v == 1) continue;
+                                if (parseConstant(p.second, v) && v == 1)
+                                    continue;
                                 remain.push_back(p.second);
                             }
-                            if (remain.size() == 1) { assignRhs = remain[0]; simplifiedToAssign = true; }
+                            if (remain.size() == 1)
+                            {
+                                assignRhs = remain[0];
+                                simplifiedToAssign = true;
+                            }
                         }
                     }
-                    else if (cell.type == "or") {
-                        if (foundOne) { constMap[outSig] = 1; changed = true; continue; }
-                        if (foundZero) {
+                    else if (cell.type == "or")
+                    {
+                        if (foundOne)
+                        {
+                            constMap[outSig] = 1;
+                            changed = true;
+                            continue;
+                        }
+                        if (foundZero)
+                        {
                             std::vector<std::string> remain;
-                            for (auto& p : inputs) {
+                            for (auto &p : inputs)
+                            {
                                 long long v = 0;
-                                if (parseConstant(p.second, v) && v == 0) continue;
+                                if (parseConstant(p.second, v) && v == 0)
+                                    continue;
                                 remain.push_back(p.second);
                             }
-                            if (remain.size() == 1) { assignRhs = remain[0]; simplifiedToAssign = true; }
+                            if (remain.size() == 1)
+                            {
+                                assignRhs = remain[0];
+                                simplifiedToAssign = true;
+                            }
                         }
                     }
-                    else if (cell.type == "xor") {
+                    else if (cell.type == "xor")
+                    {
                         // a ^ 0 -> a ; handle simple case
-                        if (foundZero) {
+                        if (foundZero)
+                        {
                             std::vector<std::string> remain;
-                            for (auto& p : inputs) {
+                            for (auto &p : inputs)
+                            {
                                 long long v = 0;
-                                if (parseConstant(p.second, v) && v == 0) continue;
+                                if (parseConstant(p.second, v) && v == 0)
+                                    continue;
                                 remain.push_back(p.second);
                             }
-                            if (remain.size() == 1) { assignRhs = remain[0]; simplifiedToAssign = true; }
+                            if (remain.size() == 1)
+                            {
+                                assignRhs = remain[0];
+                                simplifiedToAssign = true;
+                            }
                         }
                     }
-                    else if (cell.type == "add") {
-                        if (foundZero) {
+                    else if (cell.type == "add")
+                    {
+                        if (foundZero)
+                        {
                             std::vector<std::string> remain;
-                            for (auto& p : inputs) {
+                            for (auto &p : inputs)
+                            {
                                 long long v = 0;
-                                if (parseConstant(p.second, v) && v == 0) continue;
+                                if (parseConstant(p.second, v) && v == 0)
+                                    continue;
                                 remain.push_back(p.second);
                             }
-                            if (remain.size() == 1) { assignRhs = remain[0]; simplifiedToAssign = true; }
+                            if (remain.size() == 1)
+                            {
+                                assignRhs = remain[0];
+                                simplifiedToAssign = true;
+                            }
                         }
                     }
-                    else if (cell.type == "mul") {
-                        if (foundZero) { constMap[outSig] = 0; changed = true; continue; }
-                        if (foundOne) {
+                    else if (cell.type == "mul")
+                    {
+                        if (foundZero)
+                        {
+                            constMap[outSig] = 0;
+                            changed = true;
+                            continue;
+                        }
+                        if (foundOne)
+                        {
                             std::vector<std::string> remain;
-                            for (auto& p : inputs) {
+                            for (auto &p : inputs)
+                            {
                                 long long v = 0;
-                                if (parseConstant(p.second, v) && v == 1) continue;
+                                if (parseConstant(p.second, v) && v == 1)
+                                    continue;
                                 remain.push_back(p.second);
                             }
-                            if (remain.size() == 1) { assignRhs = remain[0]; simplifiedToAssign = true; }
+                            if (remain.size() == 1)
+                            {
+                                assignRhs = remain[0];
+                                simplifiedToAssign = true;
+                            }
                         }
                     }
 
-                    if (simplifiedToAssign) {
+                    if (simplifiedToAssign)
+                    {
                         // 替换为 assign cell
                         RTLIL::Cell newCell;
                         newCell.type = "assign";
@@ -465,7 +620,10 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                         cell = std::move(newCell);
                         // 立即记录如果 rhs 是常量
                         long long cv = 0;
-                        if (parseConstant(assignRhs, cv)) { constMap[outSig] = cv; }
+                        if (parseConstant(assignRhs, cv))
+                        {
+                            constMap[outSig] = cv;
+                        }
                         changed = true;
                         continue;
                     }
@@ -475,28 +633,39 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
 
             // 进行局部死代码清理：找出被使用的信号并删除未被使用的 cells/wires
             std::unordered_map<std::string, size_t> driverOf;
-            for (size_t i = 0; i < module.cells.size(); ++i) {
+            for (size_t i = 0; i < module.cells.size(); ++i)
+            {
                 std::string out = getCellOutputSignal(module.cells[i]);
-                if (!out.empty()) driverOf[out] = i;
+                if (!out.empty())
+                    driverOf[out] = i;
             }
 
             std::unordered_set<std::string> usedSignals;
-            for (const auto& w : module.wires) {
-                if (!isInternalTempWire(w.name)) usedSignals.insert(w.name);
+            for (const auto &w : module.wires)
+            {
+                if (!isInternalTempWire(w.name))
+                    usedSignals.insert(w.name);
             }
 
             bool grew = true;
-            while (grew) {
+            while (grew)
+            {
                 grew = false;
                 std::vector<std::string> snapshot(usedSignals.begin(), usedSignals.end());
-                for (const auto& sig : snapshot) {
+                for (const auto &sig : snapshot)
+                {
                     auto it = driverOf.find(sig);
-                    if (it == driverOf.end()) continue;
-                    const RTLIL::Cell& drv = module.cells[it->second];
-                    for (const auto& conn : drv.connections) {
-                        if (isOutputPortName(conn.first)) continue;
-                        if (!conn.second.empty()) {
-                            if (usedSignals.insert(conn.second).second) grew = true;
+                    if (it == driverOf.end())
+                        continue;
+                    const RTLIL::Cell &drv = module.cells[it->second];
+                    for (const auto &conn : drv.connections)
+                    {
+                        if (isOutputPortName(conn.first))
+                            continue;
+                        if (!conn.second.empty())
+                        {
+                            if (usedSignals.insert(conn.second).second)
+                                grew = true;
                         }
                     }
                 }
@@ -505,32 +674,42 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
             size_t beforeCells = module.cells.size();
             module.cells.erase(
                 std::remove_if(module.cells.begin(), module.cells.end(),
-                    [&](const RTLIL::Cell& c) {
-                        std::string out = getCellOutputSignal(c);
-                        if (out.empty()) return false;
-                        return usedSignals.find(out) == usedSignals.end();
-                    }),
+                               [&](const RTLIL::Cell &c)
+                               {
+                                   std::string out = getCellOutputSignal(c);
+                                   if (out.empty())
+                                       return false;
+                                   return usedSignals.find(out) == usedSignals.end();
+                               }),
                 module.cells.end());
-            if (module.cells.size() != beforeCells) moduleChanged = true;
+            if (module.cells.size() != beforeCells)
+                moduleChanged = true;
 
             size_t beforeWires = module.wires.size();
             module.wires.erase(
                 std::remove_if(module.wires.begin(), module.wires.end(),
-                    [&](const RTLIL::Wire& w) {
-                        if (!isInternalTempWire(w.name)) return false;
-                        return usedSignals.find(w.name) == usedSignals.end();
-                    }),
+                               [&](const RTLIL::Wire &w)
+                               {
+                                   if (!isInternalTempWire(w.name))
+                                       return false;
+                                   return usedSignals.find(w.name) == usedSignals.end();
+                               }),
                 module.wires.end());
-            if (module.wires.size() != beforeWires) moduleChanged = true;
+            if (module.wires.size() != beforeWires)
+                moduleChanged = true;
 
             // 最后把已知常量写回连接并把被常量驱动的 cell 统一为 assign
-            if (!constMap.empty()) {
-                for (size_t i = 0; i < module.cells.size(); ++i) {
-                    RTLIL::Cell& cell = module.cells[i];
+            if (!constMap.empty())
+            {
+                for (size_t i = 0; i < module.cells.size(); ++i)
+                {
+                    RTLIL::Cell &cell = module.cells[i];
                     std::string out = getCellOutputSignal(cell);
-                    if (!out.empty()) {
+                    if (!out.empty())
+                    {
                         auto it = constMap.find(out);
-                        if (it != constMap.end()) {
+                        if (it != constMap.end() && cell.type != "assign")
+                        {
                             // 转为 assign 并设置常量
                             cell.type = "assign";
                             cell.parameters.clear();
@@ -542,11 +721,18 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                     }
                 }
                 // 再次替换所有输入引用
-                for (auto& cell : module.cells) {
-                    for (auto& conn : cell.connections) {
-                        if (isOutputPortName(conn.first)) continue;
+                for (auto &cell : module.cells)
+                {
+                    for (auto &conn : cell.connections)
+                    {
+                        if (isOutputPortName(conn.first))
+                            continue;
                         auto it = constMap.find(conn.second);
-                        if (it != constMap.end()) { conn.second = formatConst(it->second); moduleChanged = true; }
+                        if (it != constMap.end())
+                        {
+                            conn.second = formatConst(it->second);
+                            moduleChanged = true;
+                        }
                     }
                 }
             }

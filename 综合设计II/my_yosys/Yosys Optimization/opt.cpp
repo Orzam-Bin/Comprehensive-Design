@@ -882,6 +882,251 @@ void AlgebraicSimplification::optimize(RTLIL::Design &design)
     // 3. 对于 NOT 门，检查输入是否本身是 NOT 的结果
     // 4. 如果简化后输出是常量，替换为常量 cell
     // 5. 使用辅助函数 isConstant(), getConstantValue() 判断和获取常量
+    // 对每个模块进行迭代式代数简化；实现用户要求的规则，且尽量保守不破坏其他功能
+    // 对每个模块进行迭代式代数简化
+    for (auto& module : design.modules)
+    {
+        bool moduleChanged = true;
+        while (moduleChanged)
+        {
+            moduleChanged = false;
+
+            // 构建驱动表：signal -> cell index
+            std::unordered_map<std::string, size_t> driver;
+            for (size_t ci = 0; ci < module.cells.size(); ++ci)
+            {
+                std::string out = getCellOutputSignal(module.cells[ci]);
+                if (!out.empty()) driver[out] = ci;
+            }
+
+            // 扫描每个 cell，应用简化规则
+            for (size_t i = 0; i < module.cells.size(); ++i)
+            {
+                RTLIL::Cell& cell = module.cells[i];
+                std::string out = getCellOutputSignal(cell);
+                if (out.empty()) continue;
+
+                // 规范化类型：去掉可能的 '$' 前缀
+                std::string type = cell.type;
+                if (!type.empty() && type.front() == '$') type = type.substr(1);
+
+                // 收集非输出端口的输入
+                std::vector<std::pair<std::string, std::string>> inputs;
+                for (const auto& c : cell.connections)
+                {
+                    if (isOutputPortName(c.first)) continue;
+                    inputs.emplace_back(c.first, c.second);
+                }
+
+                // 1) 双重否定 ~(~a) = a
+                if (type == "not" && inputs.size() >= 1)
+                {
+                    std::string in0 = inputs[0].second;
+                    auto it = driver.find(in0);
+                    if (it != driver.end())
+                    {
+                        const RTLIL::Cell& drv = module.cells[it->second];
+                        std::string drvType = drv.type;
+                        if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
+                        if (drvType == "not")
+                        {
+                            // 取内层输入作为替换
+                            for (const auto& c2 : drv.connections)
+                            {
+                                if (isOutputPortName(c2.first)) continue;
+                                // 替换为 assign out = inner_input
+                                cell.type = "assign";
+                                cell.parameters.clear();
+                                cell.connections.clear();
+                                cell.connections["lhs"] = out;
+                                cell.connections["rhs"] = c2.second;
+                                moduleChanged = true;
+                                break;
+                            }
+                            if (moduleChanged) break;
+                        }
+                    }
+                }
+
+                // 2) 二元门恒等式（and / or / xor）
+                if (inputs.size() >= 2)
+                {
+                    const std::string& A = inputs[0].second;
+                    const std::string& B = inputs[1].second;
+
+                    // 判断常量 0/1（只检测精确文本 "0"/"1" 或纯数字 0/1）
+                    auto isConst01 = [](const std::string& s, int& val) -> bool {
+                        if (s == "0") { val = 0; return true; }
+                        if (s == "1") { val = 1; return true; }
+                        bool pure = true;
+                        for (char c : s) if (!std::isdigit(static_cast<unsigned char>(c))) { pure = false; break; }
+                        if (pure) {
+                            try {
+                                long long v = std::stoll(s);
+                                if (v == 0 || v == 1) { val = static_cast<int>(v); return true; }
+                            }
+                            catch (...) {}
+                        }
+                        return false;
+                        };
+
+                    int Aval = -1, Bval = -1;
+                    bool AisConst = isConst01(A, Aval);
+                    bool BisConst = isConst01(B, Bval);
+
+                    auto makeAssign = [&](const std::string& rhs) {
+                        cell.type = "assign";
+                        cell.parameters.clear();
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = rhs;
+                        moduleChanged = true;
+                        };
+                    auto makeNot = [&](const std::string& sig) {
+                        cell.type = "not";
+                        cell.parameters.clear();
+                        cell.connections.clear();
+                        cell.connections["A"] = sig;
+                        cell.connections["Y"] = out;
+                        moduleChanged = true;
+                        };
+
+                    // ---------- AND 门 ----------
+                    if (type == "and")
+                    {
+                        // a & 0 = 0
+                        if ((AisConst && Aval == 0) || (BisConst && Bval == 0)) { makeAssign("0"); break; }
+                        // a & 1 = a
+                        if (AisConst && Aval == 1 && !BisConst) { makeAssign(B); break; }
+                        if (BisConst && Bval == 1 && !AisConst) { makeAssign(A); break; }
+                        // a & a = a
+                        if (A == B) { makeAssign(A); break; }
+                        // a & ~a = 0
+                        auto itA = driver.find(A);
+                        if (itA != driver.end()) {
+                            const RTLIL::Cell& dA = module.cells[itA->second];
+                            std::string dAType = dA.type; if (!dAType.empty() && dAType.front() == '$') dAType = dAType.substr(1);
+                            if (dAType == "not") {
+                                for (const auto& c2 : dA.connections) {
+                                    if (isOutputPortName(c2.first)) continue;
+                                    if (c2.second == B) { makeAssign("0"); break; }
+                                }
+                                if (moduleChanged) break;
+                            }
+                        }
+                        auto itB = driver.find(B);
+                        if (itB != driver.end()) {
+                            const RTLIL::Cell& dB = module.cells[itB->second];
+                            std::string dBType = dB.type; if (!dBType.empty() && dBType.front() == '$') dBType = dBType.substr(1);
+                            if (dBType == "not") {
+                                for (const auto& c2 : dB.connections) {
+                                    if (isOutputPortName(c2.first)) continue;
+                                    if (c2.second == A) { makeAssign("0"); break; }
+                                }
+                                if (moduleChanged) break;
+                            }
+                        }
+                        // 吸收律：a & (a | b) = a
+                        auto applyAbsorption = [&](const std::string& outer, const std::string& inner) -> bool {
+                            auto it = driver.find(inner);
+                            if (it != driver.end()) {
+                                const RTLIL::Cell& drv = module.cells[it->second];
+                                std::string drvType = drv.type;
+                                if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
+                                if (drvType == "or") {
+                                    // 检查 OR 门的输入是否包含 outer
+                                    for (const auto& conn : drv.connections) {
+                                        if (isOutputPortName(conn.first)) continue;
+                                        if (conn.second == outer) {
+                                            makeAssign(outer);
+                                            return true;
+                                        }
+                                    }
+                                }
+                            }
+                            return false;
+                            };
+                        if (applyAbsorption(A, B)) break;
+                        if (applyAbsorption(B, A)) break;
+                    }
+                    // ---------- OR 门 ----------
+                    else if (type == "or")
+                    {
+                        // a | 1 = 1
+                        if ((AisConst && Aval == 1) || (BisConst && Bval == 1)) { makeAssign("1"); break; }
+                        // a | 0 = a
+                        if (AisConst && Aval == 0 && !BisConst) { makeAssign(B); break; }
+                        if (BisConst && Bval == 0 && !AisConst) { makeAssign(A); break; }
+                        // a | a = a
+                        if (A == B) { makeAssign(A); break; }
+                        // a | ~a = 1
+                        auto itA = driver.find(A);
+                        if (itA != driver.end()) {
+                            const RTLIL::Cell& dA = module.cells[itA->second];
+                            std::string dAType = dA.type; if (!dAType.empty() && dAType.front() == '$') dAType = dAType.substr(1);
+                            if (dAType == "not") {
+                                for (const auto& c2 : dA.connections) {
+                                    if (isOutputPortName(c2.first)) continue;
+                                    if (c2.second == B) { makeAssign("1"); break; }
+                                }
+                                if (moduleChanged) break;
+                            }
+                        }
+                        auto itB = driver.find(B);
+                        if (itB != driver.end()) {
+                            const RTLIL::Cell& dB = module.cells[itB->second];
+                            std::string dBType = dB.type; if (!dBType.empty() && dBType.front() == '$') dBType = dBType.substr(1);
+                            if (dBType == "not") {
+                                for (const auto& c2 : dB.connections) {
+                                    if (isOutputPortName(c2.first)) continue;
+                                    if (c2.second == A) { makeAssign("1"); break; }
+                                }
+                                if (moduleChanged) break;
+                            }
+                        }
+                        // 吸收律：a | (a & b) = a
+                        auto applyAbsorption = [&](const std::string& outer, const std::string& inner) -> bool {
+                            auto it = driver.find(inner);
+                            if (it != driver.end()) {
+                                const RTLIL::Cell& drv = module.cells[it->second];
+                                std::string drvType = drv.type;
+                                if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
+                                if (drvType == "and") {
+                                    for (const auto& conn : drv.connections) {
+                                        if (isOutputPortName(conn.first)) continue;
+                                        if (conn.second == outer) {
+                                            makeAssign(outer);
+                                            return true;
+                                        }
+                                    }
+                                }
+                            }
+                            return false;
+                            };
+                        if (applyAbsorption(A, B)) break;
+                        if (applyAbsorption(B, A)) break;
+                    }
+                    // ---------- XOR 门 ----------
+                    else if (type == "xor")
+                    {
+                        // a ^ a = 0
+                        if (A == B) { makeAssign("0"); break; }
+                        // a ^ 0 = a
+                        if (AisConst && Aval == 0 && !BisConst) { makeAssign(B); break; }
+                        if (BisConst && Bval == 0 && !AisConst) { makeAssign(A); break; }
+                        // a ^ 1 = ~a
+                        if (AisConst && Aval == 1 && !BisConst) { makeNot(B); break; }
+                        if (BisConst && Bval == 1 && !AisConst) { makeNot(A); break; }
+                    }
+                } // end if inputs >= 2
+
+                if (moduleChanged) {
+                    // 发生改变，重新开始模块级迭代
+                    break;
+                }
+            } // end for cells
+        }     // end while moduleChanged
+    }         // end for modules
 }
 
 // ==================== ConstantFolding: 常量折叠 ====================
@@ -904,6 +1149,403 @@ void ConstantFolding::optimize(RTLIL::Design &design)
     //    - add/sub: 0 +/- x = x
     // 5. 需要辅助函数判断是否为常量、解析常量值、计算结果
     // 6. 简化后若产生新的常量，继续迭代传播
+     // 辅助函数：判断字符串是否为纯数字常量（支持十进制及简单Verilog格式）
+    auto isConstant = [](const std::string& s) -> bool {
+        if (s.empty()) return false;
+        // 纯十进制数字
+        bool allDigits = true;
+        for (char c : s) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) {
+                allDigits = false;
+                break;
+            }
+        }
+        if (allDigits) return true;
+        // Verilog 格式：位宽'基数值，如 4'b1010, 8'hFF
+        size_t q = s.find('\'');
+        if (q != std::string::npos && q + 1 < s.size()) {
+            char base = tolower(s[q + 1]);
+            std::string val = s.substr(q + 2);
+            if (base == 'b') {
+                for (char c : val)
+                    if (c != '0' && c != '1') return false;
+                return true;
+            }
+            if (base == 'h') {
+                for (char c : val)
+                    if (!isxdigit(static_cast<unsigned char>(c))) return false;
+                return true;
+            }
+            if (base == 'd') {
+                for (char c : val)
+                    if (!isdigit(static_cast<unsigned char>(c))) return false;
+                return true;
+            }
+            if (base == 'o') {
+                for (char c : val)
+                    if (c < '0' || c > '7') return false;
+                return true;
+            }
+        }
+        return false;
+        };
+
+    // 解析常量数值（返回整数，忽略位宽）
+    auto getConstantValue = [](const std::string& s, long long& val) -> bool {
+        if (s.empty()) return false;
+        // 纯十进制
+        if (std::all_of(s.begin(), s.end(), ::isdigit)) {
+            try { val = std::stoll(s); return true; }
+            catch (...) { return false; }
+        }
+        size_t q = s.find('\'');
+        if (q != std::string::npos && q + 1 < s.size()) {
+            char base = tolower(s[q + 1]);
+            std::string num = s.substr(q + 2);
+            if (base == 'b') {
+                val = 0;
+                for (char c : num) val = (val << 1) | (c - '0');
+                return true;
+            }
+            if (base == 'h') {
+                try { val = std::stoll(num, nullptr, 16); return true; }
+                catch (...) { return false; }
+            }
+            if (base == 'd') {
+                try { val = std::stoll(num); return true; }
+                catch (...) { return false; }
+            }
+            if (base == 'o') {
+                try { val = std::stoll(num, nullptr, 8); return true; }
+                catch (...) { return false; }
+            }
+        }
+        return false;
+        };
+
+    auto formatConstant = [](long long val) -> std::string {
+        return std::to_string(val);
+        };
+
+    // 主循环：对每个模块迭代折叠
+    for (auto& module : design.modules) {
+        bool moduleChanged = true;
+        while (moduleChanged) {
+            moduleChanged = false;
+
+            // 遍历所有 cell
+            for (size_t i = 0; i < module.cells.size(); ++i) {
+                RTLIL::Cell& cell = module.cells[i];
+                std::string out = getCellOutputSignal(cell);  // 使用匿名命名空间中的辅助函数
+                if (out.empty()) continue;
+
+                // 收集输入信号
+                std::vector<std::string> inputs;
+                for (const auto& conn : cell.connections) {
+                    if (isOutputPortName(conn.first)) continue;
+                    inputs.push_back(conn.second);
+                }
+
+                std::string type = cell.type;
+                if (!type.empty() && type.front() == '$') type = type.substr(1);
+
+                // ---------- 完全常量折叠 ----------
+                bool allConst = true;
+                std::vector<long long> constVals;
+                for (const auto& sig : inputs) {
+                    long long v;
+                    if (getConstantValue(sig, v))
+                        constVals.push_back(v);
+                    else {
+                        allConst = false;
+                        break;
+                    }
+                }
+                if (allConst && !inputs.empty()) {
+                    long long result = 0;
+                    bool computed = true;
+                    if (type == "not") {
+                        result = (constVals[0] == 0) ? 1 : 0;
+                    }
+                    else if (type == "and") {
+                        result = ~0LL;
+                        for (auto v : constVals) result &= v;
+                    }
+                    else if (type == "or") {
+                        result = 0;
+                        for (auto v : constVals) result |= v;
+                    }
+                    else if (type == "xor") {
+                        result = 0;
+                        for (auto v : constVals) result ^= v;
+                    }
+                    else if (type == "add") {
+                        result = 0;
+                        for (auto v : constVals) result += v;
+                    }
+                    else if (type == "sub" && constVals.size() >= 2) {
+                        result = constVals[0];
+                        for (size_t i = 1; i < constVals.size(); ++i) result -= constVals[i];
+                    }
+                    else if (type == "mul") {
+                        result = 1;
+                        for (auto v : constVals) result *= v;
+                    }
+                    else if (type == "div" && constVals.size() >= 2) {
+                        result = constVals[0];
+                        for (size_t i = 1; i < constVals.size(); ++i) {
+                            if (constVals[i] == 0) { computed = false; break; }
+                            result /= constVals[i];
+                        }
+                    }
+                    else if (type == "shl" && constVals.size() >= 2) {
+                        result = constVals[0] << constVals[1];
+                    }
+                    else if (type == "shr" && constVals.size() >= 2) {
+                        result = constVals[0] >> constVals[1];
+                    }
+                    else if (type == "eq" && constVals.size() >= 2) {
+                        result = (constVals[0] == constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "ne") {
+                        result = (constVals[0] != constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "gt") {
+                        result = (constVals[0] > constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "lt") {
+                        result = (constVals[0] < constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "ge") {
+                        result = (constVals[0] >= constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "le") {
+                        result = (constVals[0] <= constVals[1]) ? 1 : 0;
+                    }
+                    else if (type == "assign") {
+                        result = constVals[0];
+                    }
+                    else {
+                        computed = false;
+                    }
+                    if (computed) {
+                        // 替换为 assign 常量
+                        cell.type = "assign";
+                        cell.parameters.clear();
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = formatConstant(result);
+                        moduleChanged = true;
+                        continue; // 当前 cell 已处理，跳到下一个
+                    }
+                }
+
+                // ---------- 部分常量折叠 ----------
+                bool simplified = false;
+                // 检查是否有常量输入（0/1 或 0 值）
+                auto isConstZero = [&](const std::string& s) -> bool {
+                    long long v;
+                    return getConstantValue(s, v) && v == 0;
+                    };
+                auto isConstOne = [&](const std::string& s) -> bool {
+                    long long v;
+                    return getConstantValue(s, v) && v == 1;
+                    };
+
+                if (type == "and") {
+                    // 任何输入为 0 → 输出 0
+                    for (const auto& sig : inputs) {
+                        if (isConstZero(sig)) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = "0";
+                            simplified = true;
+                            break;
+                        }
+                    }
+                    if (!simplified) {
+                        // 移除所有为 1 的输入
+                        std::vector<std::string> newInputs;
+                        for (const auto& sig : inputs) {
+                            if (!isConstOne(sig)) newInputs.push_back(sig);
+                        }
+                        if (newInputs.size() == 1) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = newInputs[0];
+                            simplified = true;
+                        }
+                        else if (newInputs.size() != inputs.size()) {
+                            // 重建 AND 门，去掉常量 1
+                            cell.connections.clear();
+                            cell.connections["Y"] = out;
+                            int idx = 0;
+                            for (const auto& sig : newInputs) {
+                                std::string port = (idx == 0) ? "A" : (idx == 1 ? "B" : "C");
+                                cell.connections[port] = sig;
+                                ++idx;
+                            }
+                            simplified = true;
+                        }
+                    }
+                }
+                else if (type == "or") {
+                    for (const auto& sig : inputs) {
+                        if (isConstOne(sig)) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = "1";
+                            simplified = true;
+                            break;
+                        }
+                    }
+                    if (!simplified) {
+                        std::vector<std::string> newInputs;
+                        for (const auto& sig : inputs) {
+                            if (!isConstZero(sig)) newInputs.push_back(sig);
+                        }
+                        if (newInputs.size() == 1) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = newInputs[0];
+                            simplified = true;
+                        }
+                        else if (newInputs.size() != inputs.size()) {
+                            cell.connections.clear();
+                            cell.connections["Y"] = out;
+                            int idx = 0;
+                            for (const auto& sig : newInputs) {
+                                std::string port = (idx == 0) ? "A" : (idx == 1 ? "B" : "C");
+                                cell.connections[port] = sig;
+                                ++idx;
+                            }
+                            simplified = true;
+                        }
+                    }
+                }
+                else if (type == "xor") {
+                    // a ^ 0 = a
+                    if (inputs.size() == 2) {
+                        if (isConstZero(inputs[0]) && !isConstZero(inputs[1])) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = inputs[1];
+                            simplified = true;
+                        }
+                        else if (isConstZero(inputs[1]) && !isConstZero(inputs[0])) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = inputs[0];
+                            simplified = true;
+                        }
+                    }
+                }
+                else if (type == "not") {
+                    if (inputs.size() == 1 && isConstZero(inputs[0])) {
+                        cell.type = "assign";
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = "1";
+                        simplified = true;
+                    }
+                    else if (inputs.size() == 1 && isConstOne(inputs[0])) {
+                        cell.type = "assign";
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = "0";
+                        simplified = true;
+                    }
+                }
+                else if (type == "add") {
+                    // x + 0 = x
+                    if (inputs.size() == 2) {
+                        if (isConstZero(inputs[0]) && !isConstZero(inputs[1])) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = inputs[1];
+                            simplified = true;
+                        }
+                        else if (isConstZero(inputs[1]) && !isConstZero(inputs[0])) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = inputs[0];
+                            simplified = true;
+                        }
+                    }
+                }
+                else if (type == "sub") {
+                    // x - 0 = x
+                    if (inputs.size() == 2 && isConstZero(inputs[1]) && !isConstZero(inputs[0])) {
+                        cell.type = "assign";
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = inputs[0];
+                        simplified = true;
+                    }
+                }
+                else if (type == "mul") {
+                    // 0 * x = 0
+                    for (const auto& sig : inputs) {
+                        if (isConstZero(sig)) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = "0";
+                            simplified = true;
+                            break;
+                        }
+                    }
+                    if (!simplified) {
+                        // 1 * x = x (移除所有 1)
+                        std::vector<std::string> newInputs;
+                        for (const auto& sig : inputs) {
+                            if (!isConstOne(sig)) newInputs.push_back(sig);
+                        }
+                        if (newInputs.size() == 1) {
+                            cell.type = "assign";
+                            cell.connections.clear();
+                            cell.connections["lhs"] = out;
+                            cell.connections["rhs"] = newInputs[0];
+                            simplified = true;
+                        }
+                        else if (newInputs.size() != inputs.size()) {
+                            cell.connections.clear();
+                            cell.connections["Y"] = out;
+                            int idx = 0;
+                            for (const auto& sig : newInputs) {
+                                std::string port = (idx == 0) ? "A" : (idx == 1 ? "B" : "C");
+                                cell.connections[port] = sig;
+                                ++idx;
+                            }
+                            simplified = true;
+                        }
+                    }
+                }
+                else if (type == "shl" || type == "shr") {
+                    // shift by 0 -> 原值
+                    if (inputs.size() == 2 && isConstZero(inputs[1])) {
+                        cell.type = "assign";
+                        cell.connections.clear();
+                        cell.connections["lhs"] = out;
+                        cell.connections["rhs"] = inputs[0];
+                        simplified = true;
+                    }
+                }
+
+                if (simplified) {
+                    moduleChanged = true;
+                }
+            } // end for cells
+        } // end while moduleChanged
+    } // end for modules
 }
 
 // ==================== MuxTreeOptimization: MUX树优化 ====================

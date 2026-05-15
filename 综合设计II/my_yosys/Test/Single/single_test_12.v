@@ -1,4 +1,4 @@
-// Test: 相等 / 不等 / 关系运算 (== != > <=)
+// Test: Equality / Relational Operators (== != > <= < >=)
 
 module single_test_eq_rel;
 

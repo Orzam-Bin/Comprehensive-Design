@@ -1,4 +1,4 @@
-// Test 3: bit slicing + concatenation
+﻿// Test 3: bit slicing + concatenation
 
 module single_test_3;
 

@@ -41,7 +41,7 @@ static void printDesign(const RTLIL::Design &design)
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl, bool forceExportDot)
+RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl, bool forceExportDot)
 {
     try
     {
@@ -57,10 +57,10 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
         if (!quietMode)
         {
             std::cout << "\n===== Lexer 分析成功，Token 结果如下 =====" << std::endl;
-            for (const auto& token : token_after_lexer)
+            for (const auto &token : token_after_lexer)
             {
                 std::cout << "Token Type: " << token.type
-                    << ", Token Value: " << token.value << std::endl;
+                          << ", Token Value: " << token.value << std::endl;
             }
         }
 
@@ -95,36 +95,36 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
 
         if (!forceExportIl && !forceExportDot)
         {
-            auto askYesNo = [](const std::string& prompt) -> bool
+            auto askYesNo = [](const std::string &prompt) -> bool
+            {
+                while (true)
                 {
-                    while (true)
+                    std::cout << prompt;
+                    std::string input;
+                    if (!std::getline(std::cin, input))
                     {
-                        std::cout << prompt;
-                        std::string input;
-                        if (!std::getline(std::cin, input))
-                        {
-                            return false;
-                        }
-
-                        size_t first = input.find_first_not_of(" \t\r\n");
-                        if (first == std::string::npos)
-                        {
-                            return false;
-                        }
-
-                        char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
-                        if (choice == 'y')
-                        {
-                            return true;
-                        }
-                        if (choice == 'n')
-                        {
-                            return false;
-                        }
-
-                        std::cout << "请输入 y 或 n。" << std::endl;
+                        return false;
                     }
-                };
+
+                    size_t first = input.find_first_not_of(" \t\r\n");
+                    if (first == std::string::npos)
+                    {
+                        return false;
+                    }
+
+                    char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
+                    if (choice == 'y')
+                    {
+                        return true;
+                    }
+                    if (choice == 'n')
+                    {
+                        return false;
+                    }
+
+                    std::cout << "请输入 y 或 n。" << std::endl;
+                }
+            };
 
             shouldExportIl = askYesNo("\n是否生成 IL 文件? (y/n): ");
             shouldExportDot = askYesNo("是否生成 .dot 可视化文件? (y/n): ");
@@ -132,6 +132,8 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
 
         if (shouldExportIl)
         {
+            NetlistOptimizerManager::instance().runAll(design);
+
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
             astToRtl.exportToIL(design, ilFilename);
         }
@@ -144,7 +146,7 @@ RTLIL::Design Compiler::compile(const std::string& filePath, bool forceExportIl,
         }
         return design;
     }
-    catch (const std::exception& e)
+    catch (const std::exception &e)
     {
         std::cerr << "\n编译过程中发生错误: " << e.what() << std::endl;
         return RTLIL::Design();

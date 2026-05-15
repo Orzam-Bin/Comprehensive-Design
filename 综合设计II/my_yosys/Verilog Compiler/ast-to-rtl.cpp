@@ -364,6 +364,23 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
                 cell.connections["B"] = operands[1];
             }
         }
+        else if (op == "?:")
+        {
+            // 三元运算： condition ? trueExpr : falseExpr
+            // AST 中 children 顺序为 [condition, trueExpr, falseExpr]
+            if (operands.size() >= 3)
+            {
+                cell.type = "$mux";
+                // 对应 Yosys $mux 端口： S (select), A (true), B (false), Y (out)
+                cell.connections["S"] = operands[0];
+                cell.connections["A"] = operands[1];
+                cell.connections["B"] = operands[2];
+            }
+            else
+            {
+                throw std::runtime_error("Unsupported ternary operator: insufficient operands");
+            }
+        }
         else
         {
             throw std::runtime_error("Unsupported operator: " + op);

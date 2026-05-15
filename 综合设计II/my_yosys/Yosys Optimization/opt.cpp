@@ -126,6 +126,7 @@ namespace
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<ConstantFolding>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<MuxTreeOptimization>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<PatternMatching>());
+            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<DeadCodeElimination>());
         }
     } registrar;
 }
@@ -911,13 +912,6 @@ void MuxTreeOptimization::optimize(RTLIL::Design& design)
                         modChanged = true; globalChanged = true;
                         continue;
                     }
-
-                    // 3) 嵌套 MUX 优化：匹配 MUX( MUX(b,c,sel), d, sel ) -> MUX(b,d,sel)
-                    //    检查 d0 是否为 mux and its selector equals outer sel
-                    if (isMuxCell(*(RTLIL::Cell*)nullptr) == false) {
-                        // no-op: keep compiler happy (this line intentionally does nothing)
-                    }
-                    // inspect if d0 is produced by a mux cell inside same module
                     bool nestedApplied = false;
                     // find producer of d0 within module.cells: look for cell with output == d0
                     size_t innerIdx = std::numeric_limits<size_t>::max();

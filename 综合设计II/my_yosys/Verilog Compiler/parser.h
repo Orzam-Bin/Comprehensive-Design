@@ -21,6 +21,9 @@ private:
     std::unique_ptr<ASTNode> parseAssignStatement();
     std::unique_ptr<ASTNode> parseExpression();
 
+    // 新增：条件（三元）表达式解析（优先级比逻辑或更低，右结合）
+    std::unique_ptr<ASTNode> parseConditionalExpression();
+
     // 表达式解析层级（按优先级从低到高）
     std::unique_ptr<ASTNode> parseOrExpression();      // 优先级最低: |
     std::unique_ptr<ASTNode> parseAndExpression();     // 优先级: &

@@ -1,4 +1,4 @@
-// Test: 数字字面量与基数 (binary/hex/decimal/octal)
+// Test: Multi-radix numeric constants (binary/hex/decimal/octal)
 
 module single_test_numbers;
 

@@ -1,11 +1,11 @@
-// Test: 注释处理（单行 // 和块注释 /* */ 应被忽略）
+// Test: Single-line // and block /* */ comments support
 
 module single_test_comments;
 
-    // 这一行被注释，以下 assign 应被忽略
+    // This is a commented line, not an assign statement
     // assign x = a;
 
-    /* 块注释开始
+    /* Block comment start
        assign y = b;
        assign z = c;
     */
@@ -15,6 +15,6 @@ module single_test_comments;
     wire c;
     wire out;
 
-    assign out = a & b; // 有效赋值
+    assign out = a & b; // valid code
 
 endmodule

@@ -142,7 +142,7 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
         // 为便于替换信号，逐个遍历 cell（使用索引以便删除）
         for (size_t i = 0; i < module.cells.size(); ++i)
         {
-            const RTLIL::Cell &cell = module.cells[i]; 
+            const RTLIL::Cell &cell = module.cells[i];
 
             // 跳过无法安全消除的单元：没有输出端口则不处理
             std::string outSig = getCellOutputSignal(cell);
@@ -871,7 +871,7 @@ void DeadCodeElimination::optimize(RTLIL::Design &design)
 //   ~(~a) = a
 //   a ^ a = 0        a ^ 0 = a
 
-void AlgebraicSimplification::optimize(RTLIL::Design& design)
+void AlgebraicSimplification::optimize(RTLIL::Design &design)
 {
     // TODO: 实现代数简化算法
     // 提示：
@@ -883,24 +883,42 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
     // 3. 对于 NOT 门，检查输入是否本身是 NOT 的结果
     // 4. 如果简化后输出是常量，替换为常量 cell
     // 5. 使用辅助函数 isConstant(), getConstantValue() 判断和获取常量
-}
+
+    for (auto &module : design.modules)
+    {
+        bool moduleChanged = true;
+        while (moduleChanged)
+        {
+            moduleChanged = false;
+
+            // 建立 driver map：signal -> cell index
+            std::unordered_map<std::string, size_t> driver;
+            for (size_t i = 0; i < module.cells.size(); ++i)
+            {
+                std::string out = getCellOutputSignal(module.cells[i]);
+                if (!out.empty())
+                    driver[out] = i;
+            }
 
             // 扫描每个 cell，应用简化规则
             for (size_t i = 0; i < module.cells.size(); ++i)
             {
-                RTLIL::Cell& cell = module.cells[i];
+                RTLIL::Cell &cell = module.cells[i];
                 std::string out = getCellOutputSignal(cell);
-                if (out.empty()) continue;
+                if (out.empty())
+                    continue;
 
                 // 规范化类型：去掉可能的 '$' 前缀
                 std::string type = cell.type;
-                if (!type.empty() && type.front() == '$') type = type.substr(1);
+                if (!type.empty() && type.front() == '$')
+                    type = type.substr(1);
 
                 // 收集非输出端口的输入
                 std::vector<std::pair<std::string, std::string>> inputs;
-                for (const auto& c : cell.connections)
+                for (const auto &c : cell.connections)
                 {
-                    if (isOutputPortName(c.first)) continue;
+                    if (isOutputPortName(c.first))
+                        continue;
                     inputs.emplace_back(c.first, c.second);
                 }
 
@@ -911,15 +929,17 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
                     auto it = driver.find(in0);
                     if (it != driver.end())
                     {
-                        const RTLIL::Cell& drv = module.cells[it->second];
+                        const RTLIL::Cell &drv = module.cells[it->second];
                         std::string drvType = drv.type;
-                        if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
+                        if (!drvType.empty() && drvType.front() == '$')
+                            drvType = drvType.substr(1);
                         if (drvType == "not")
                         {
                             // 取内层输入作为替换
-                            for (const auto& c2 : drv.connections)
+                            for (const auto &c2 : drv.connections)
                             {
-                                if (isOutputPortName(c2.first)) continue;
+                                if (isOutputPortName(c2.first))
+                                    continue;
                                 // 替换为 assign out = inner_input
                                 cell.type = "assign";
                                 cell.parameters.clear();
@@ -929,7 +949,8 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
                                 moduleChanged = true;
                                 break;
                             }
-                            if (moduleChanged) break;
+                            if (moduleChanged)
+                                break;
                         }
                     }
                 }
@@ -937,93 +958,162 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
                 // 2) 二元门恒等式（and / or / xor）
                 if (inputs.size() >= 2)
                 {
-                    const std::string& A = inputs[0].second;
-                    const std::string& B = inputs[1].second;
+                    const std::string &A = inputs[0].second;
+                    const std::string &B = inputs[1].second;
 
                     // 判断常量 0/1（只检测精确文本 "0"/"1" 或纯数字 0/1）
-                    auto isConst01 = [](const std::string& s, int& val) -> bool {
-                        if (s == "0") { val = 0; return true; }
-                        if (s == "1") { val = 1; return true; }
+                    auto isConst01 = [](const std::string &s, int &val) -> bool
+                    {
+                        if (s == "0")
+                        {
+                            val = 0;
+                            return true;
+                        }
+                        if (s == "1")
+                        {
+                            val = 1;
+                            return true;
+                        }
                         bool pure = true;
-                        for (char c : s) if (!std::isdigit(static_cast<unsigned char>(c))) { pure = false; break; }
-                        if (pure) {
-                            try {
-                                long long v = std::stoll(s);
-                                if (v == 0 || v == 1) { val = static_cast<int>(v); return true; }
+                        for (char c : s)
+                            if (!std::isdigit(static_cast<unsigned char>(c)))
+                            {
+                                pure = false;
+                                break;
                             }
-                            catch (...) {}
+                        if (pure)
+                        {
+                            try
+                            {
+                                long long v = std::stoll(s);
+                                if (v == 0 || v == 1)
+                                {
+                                    val = static_cast<int>(v);
+                                    return true;
+                                }
+                            }
+                            catch (...)
+                            {
+                            }
                         }
                         return false;
-                        };
+                    };
 
                     int Aval = -1, Bval = -1;
                     bool AisConst = isConst01(A, Aval);
                     bool BisConst = isConst01(B, Bval);
 
-                    auto makeAssign = [&](const std::string& rhs) {
+                    auto makeAssign = [&](const std::string &rhs)
+                    {
                         cell.type = "assign";
                         cell.parameters.clear();
                         cell.connections.clear();
                         cell.connections["lhs"] = out;
                         cell.connections["rhs"] = rhs;
                         moduleChanged = true;
-                        };
-                    auto makeNot = [&](const std::string& sig) {
+                    };
+                    auto makeNot = [&](const std::string &sig)
+                    {
                         cell.type = "not";
                         cell.parameters.clear();
                         cell.connections.clear();
                         cell.connections["A"] = sig;
                         cell.connections["Y"] = out;
                         moduleChanged = true;
-                        };
+                    };
 
                     // ---------- AND 门 ----------
                     if (type == "and")
                     {
                         // a & 0 = 0
-                        if ((AisConst && Aval == 0) || (BisConst && Bval == 0)) { makeAssign("0"); break; }
+                        if ((AisConst && Aval == 0) || (BisConst && Bval == 0))
+                        {
+                            makeAssign("0");
+                            break;
+                        }
                         // a & 1 = a
-                        if (AisConst && Aval == 1 && !BisConst) { makeAssign(B); break; }
-                        if (BisConst && Bval == 1 && !AisConst) { makeAssign(A); break; }
+                        if (AisConst && Aval == 1 && !BisConst)
+                        {
+                            makeAssign(B);
+                            break;
+                        }
+                        if (BisConst && Bval == 1 && !AisConst)
+                        {
+                            makeAssign(A);
+                            break;
+                        }
                         // a & a = a
-                        if (A == B) { makeAssign(A); break; }
+                        if (A == B)
+                        {
+                            makeAssign(A);
+                            break;
+                        }
                         // a & ~a = 0
                         auto itA = driver.find(A);
-                        if (itA != driver.end()) {
-                            const RTLIL::Cell& dA = module.cells[itA->second];
-                            std::string dAType = dA.type; if (!dAType.empty() && dAType.front() == '$') dAType = dAType.substr(1);
-                            if (dAType == "not") {
-                                for (const auto& c2 : dA.connections) {
-                                    if (isOutputPortName(c2.first)) continue;
-                                    if (c2.second == B) { makeAssign("0"); break; }
+                        if (itA != driver.end())
+                        {
+                            const RTLIL::Cell &dA = module.cells[itA->second];
+                            std::string dAType = dA.type;
+                            if (!dAType.empty() && dAType.front() == '$')
+                                dAType = dAType.substr(1);
+                            if (dAType == "not")
+                            {
+                                for (const auto &c2 : dA.connections)
+                                {
+                                    if (isOutputPortName(c2.first))
+                                        continue;
+                                    if (c2.second == B)
+                                    {
+                                        makeAssign("0");
+                                        break;
+                                    }
                                 }
-                                if (moduleChanged) break;
+                                if (moduleChanged)
+                                    break;
                             }
                         }
                         auto itB = driver.find(B);
-                        if (itB != driver.end()) {
-                            const RTLIL::Cell& dB = module.cells[itB->second];
-                            std::string dBType = dB.type; if (!dBType.empty() && dBType.front() == '$') dBType = dBType.substr(1);
-                            if (dBType == "not") {
-                                for (const auto& c2 : dB.connections) {
-                                    if (isOutputPortName(c2.first)) continue;
-                                    if (c2.second == A) { makeAssign("0"); break; }
+                        if (itB != driver.end())
+                        {
+                            const RTLIL::Cell &dB = module.cells[itB->second];
+                            std::string dBType = dB.type;
+                            if (!dBType.empty() && dBType.front() == '$')
+                                dBType = dBType.substr(1);
+                            if (dBType == "not")
+                            {
+                                for (const auto &c2 : dB.connections)
+                                {
+                                    if (isOutputPortName(c2.first))
+                                        continue;
+                                    if (c2.second == A)
+                                    {
+                                        makeAssign("0");
+                                        break;
+                                    }
                                 }
-                                if (moduleChanged) break;
+                                if (moduleChanged)
+                                    break;
                             }
                         }
                         // 吸收律：a & (a | b) = a
-                        auto applyAbsorption = [&](const std::string& outer, const std::string& inner) -> bool {
+                        auto applyAbsorption = [&](const std::string &outer, const std::string &inner) -> bool
+                        {
                             auto it = driver.find(inner);
-                            if (it != driver.end()) {
-                                const RTLIL::Cell& drv = module.cells[it->second];
+                            if (it != driver.end())
+                            {
+                                const RTLIL::Cell &drv = module.cells[it->second];
                                 std::string drvType = drv.type;
-                                if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
-                                if (drvType == "or") {
+                                if (!drvType.empty() && drvType.front() == '$')
+                                    drvType = drvType.substr(1);
+                                if (drvType == "or")
+                                {
                                     // 检查 OR 门的输入是否包含 outer
-                                    for (const auto& conn : drv.connections) {
-                                        if (isOutputPortName(conn.first)) continue;
-                                        if (conn.second == outer) {
+                                    for (const auto &conn : drv.connections)
+                                    {
+                                        if (isOutputPortName(conn.first))
+                                            continue;
+                                        if (conn.second == outer)
+                                        {
                                             makeAssign(outer);
                                             return true;
                                         }
@@ -1031,56 +1121,103 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
                                 }
                             }
                             return false;
-                            };
-                        if (applyAbsorption(A, B)) break;
-                        if (applyAbsorption(B, A)) break;
+                        };
+                        if (applyAbsorption(A, B))
+                            break;
+                        if (applyAbsorption(B, A))
+                            break;
                     }
                     // ---------- OR 门 ----------
                     else if (type == "or")
                     {
                         // a | 1 = 1
-                        if ((AisConst && Aval == 1) || (BisConst && Bval == 1)) { makeAssign("1"); break; }
+                        if ((AisConst && Aval == 1) || (BisConst && Bval == 1))
+                        {
+                            makeAssign("1");
+                            break;
+                        }
                         // a | 0 = a
-                        if (AisConst && Aval == 0 && !BisConst) { makeAssign(B); break; }
-                        if (BisConst && Bval == 0 && !AisConst) { makeAssign(A); break; }
+                        if (AisConst && Aval == 0 && !BisConst)
+                        {
+                            makeAssign(B);
+                            break;
+                        }
+                        if (BisConst && Bval == 0 && !AisConst)
+                        {
+                            makeAssign(A);
+                            break;
+                        }
                         // a | a = a
-                        if (A == B) { makeAssign(A); break; }
+                        if (A == B)
+                        {
+                            makeAssign(A);
+                            break;
+                        }
                         // a | ~a = 1
                         auto itA = driver.find(A);
-                        if (itA != driver.end()) {
-                            const RTLIL::Cell& dA = module.cells[itA->second];
-                            std::string dAType = dA.type; if (!dAType.empty() && dAType.front() == '$') dAType = dAType.substr(1);
-                            if (dAType == "not") {
-                                for (const auto& c2 : dA.connections) {
-                                    if (isOutputPortName(c2.first)) continue;
-                                    if (c2.second == B) { makeAssign("1"); break; }
+                        if (itA != driver.end())
+                        {
+                            const RTLIL::Cell &dA = module.cells[itA->second];
+                            std::string dAType = dA.type;
+                            if (!dAType.empty() && dAType.front() == '$')
+                                dAType = dAType.substr(1);
+                            if (dAType == "not")
+                            {
+                                for (const auto &c2 : dA.connections)
+                                {
+                                    if (isOutputPortName(c2.first))
+                                        continue;
+                                    if (c2.second == B)
+                                    {
+                                        makeAssign("1");
+                                        break;
+                                    }
                                 }
-                                if (moduleChanged) break;
+                                if (moduleChanged)
+                                    break;
                             }
                         }
                         auto itB = driver.find(B);
-                        if (itB != driver.end()) {
-                            const RTLIL::Cell& dB = module.cells[itB->second];
-                            std::string dBType = dB.type; if (!dBType.empty() && dBType.front() == '$') dBType = dBType.substr(1);
-                            if (dBType == "not") {
-                                for (const auto& c2 : dB.connections) {
-                                    if (isOutputPortName(c2.first)) continue;
-                                    if (c2.second == A) { makeAssign("1"); break; }
+                        if (itB != driver.end())
+                        {
+                            const RTLIL::Cell &dB = module.cells[itB->second];
+                            std::string dBType = dB.type;
+                            if (!dBType.empty() && dBType.front() == '$')
+                                dBType = dBType.substr(1);
+                            if (dBType == "not")
+                            {
+                                for (const auto &c2 : dB.connections)
+                                {
+                                    if (isOutputPortName(c2.first))
+                                        continue;
+                                    if (c2.second == A)
+                                    {
+                                        makeAssign("1");
+                                        break;
+                                    }
                                 }
-                                if (moduleChanged) break;
+                                if (moduleChanged)
+                                    break;
                             }
                         }
                         // 吸收律：a | (a & b) = a
-                        auto applyAbsorption = [&](const std::string& outer, const std::string& inner) -> bool {
+                        auto applyAbsorption = [&](const std::string &outer, const std::string &inner) -> bool
+                        {
                             auto it = driver.find(inner);
-                            if (it != driver.end()) {
-                                const RTLIL::Cell& drv = module.cells[it->second];
+                            if (it != driver.end())
+                            {
+                                const RTLIL::Cell &drv = module.cells[it->second];
                                 std::string drvType = drv.type;
-                                if (!drvType.empty() && drvType.front() == '$') drvType = drvType.substr(1);
-                                if (drvType == "and") {
-                                    for (const auto& conn : drv.connections) {
-                                        if (isOutputPortName(conn.first)) continue;
-                                        if (conn.second == outer) {
+                                if (!drvType.empty() && drvType.front() == '$')
+                                    drvType = drvType.substr(1);
+                                if (drvType == "and")
+                                {
+                                    for (const auto &conn : drv.connections)
+                                    {
+                                        if (isOutputPortName(conn.first))
+                                            continue;
+                                        if (conn.second == outer)
+                                        {
                                             makeAssign(outer);
                                             return true;
                                         }
@@ -1088,31 +1225,54 @@ void AlgebraicSimplification::optimize(RTLIL::Design& design)
                                 }
                             }
                             return false;
-                            };
-                        if (applyAbsorption(A, B)) break;
-                        if (applyAbsorption(B, A)) break;
+                        };
+                        if (applyAbsorption(A, B))
+                            break;
+                        if (applyAbsorption(B, A))
+                            break;
                     }
                     // ---------- XOR 门 ----------
                     else if (type == "xor")
                     {
                         // a ^ a = 0
-                        if (A == B) { makeAssign("0"); break; }
+                        if (A == B)
+                        {
+                            makeAssign("0");
+                            break;
+                        }
                         // a ^ 0 = a
-                        if (AisConst && Aval == 0 && !BisConst) { makeAssign(B); break; }
-                        if (BisConst && Bval == 0 && !AisConst) { makeAssign(A); break; }
+                        if (AisConst && Aval == 0 && !BisConst)
+                        {
+                            makeAssign(B);
+                            break;
+                        }
+                        if (BisConst && Bval == 0 && !AisConst)
+                        {
+                            makeAssign(A);
+                            break;
+                        }
                         // a ^ 1 = ~a
-                        if (AisConst && Aval == 1 && !BisConst) { makeNot(B); break; }
-                        if (BisConst && Bval == 1 && !AisConst) { makeNot(A); break; }
+                        if (AisConst && Aval == 1 && !BisConst)
+                        {
+                            makeNot(B);
+                            break;
+                        }
+                        if (BisConst && Bval == 1 && !AisConst)
+                        {
+                            makeNot(A);
+                            break;
+                        }
                     }
                 } // end if inputs >= 2
 
-                if (moduleChanged) {
+                if (moduleChanged)
+                {
                     // 发生改变，重新开始模块级迭代
                     break;
                 }
             } // end for cells
-        }     // end while moduleChanged
-    }         // end for modules
+        } // end while moduleChanged
+    } // end for modules
 }
 
 // ==================== ConstantFolding: 常量折叠 ====================
@@ -1145,46 +1305,82 @@ void ConstantFolding::optimize(RTLIL::Design &design)
 // 4. 将对应的 MUX 节点替换为更简单的连线或常量
 // 例如：y = a ? (a ? b : c) : d 优化为 y = a ? b : d
 
-void MuxTreeOptimization::optimize(RTLIL::Design& design)
+void MuxTreeOptimization::optimize(RTLIL::Design &design)
 {
     // 辅助：判断字符串是否为纯数字常量或支持的宽度表示（如 1, 32'1, 8'b1010, 4'hF）
-    auto isPureDigits = [](const std::string& s) -> bool {
-        if (s.empty()) return false;
-        for (char c : s) if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+    auto isPureDigits = [](const std::string &s) -> bool
+    {
+        if (s.empty())
+            return false;
+        for (char c : s)
+            if (!std::isdigit(static_cast<unsigned char>(c)))
+                return false;
         return true;
-        };
-    auto parseConstant = [&](const std::string& s, long long& outVal) -> bool {
-        if (s.empty()) return false;
-        if (isPureDigits(s)) {
-            try { outVal = std::stoll(s); return true; }
-            catch (...) { return false; }
+    };
+    auto parseConstant = [&](const std::string &s, long long &outVal) -> bool
+    {
+        if (s.empty())
+            return false;
+        if (isPureDigits(s))
+        {
+            try
+            {
+                outVal = std::stoll(s);
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
         }
         size_t q = s.find('\'');
-        if (q != std::string::npos && q + 1 < s.size()) {
+        if (q != std::string::npos && q + 1 < s.size())
+        {
             std::string tail = s.substr(q + 1);
-            if ((tail[0] == 'b' || tail[0] == 'B') && tail.size() > 1) {
+            if ((tail[0] == 'b' || tail[0] == 'B') && tail.size() > 1)
+            {
                 long long acc = 0;
-                for (size_t i = 1; i < tail.size(); ++i) {
+                for (size_t i = 1; i < tail.size(); ++i)
+                {
                     char c = tail[i];
-                    if (c == '0' || c == '1') acc = (acc << 1) + (c - '0');
-                    else return false;
+                    if (c == '0' || c == '1')
+                        acc = (acc << 1) + (c - '0');
+                    else
+                        return false;
                 }
                 outVal = acc;
                 return true;
             }
-            if ((tail[0] == 'h' || tail[0] == 'H') && tail.size() > 1) {
-                try { outVal = std::stoll(tail.substr(1), nullptr, 16); return true; }
-                catch (...) { return false; }
+            if ((tail[0] == 'h' || tail[0] == 'H') && tail.size() > 1)
+            {
+                try
+                {
+                    outVal = std::stoll(tail.substr(1), nullptr, 16);
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
             }
-            if (isPureDigits(tail)) {
-                try { outVal = std::stoll(tail); return true; }
-                catch (...) { return false; }
+            if (isPureDigits(tail))
+            {
+                try
+                {
+                    outVal = std::stoll(tail);
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
             }
         }
         return false;
-        };
+    };
 
-    auto makeAssignCell = [&](const std::string& lhs, const std::string& rhs) {
+    auto makeAssignCell = [&](const std::string &lhs, const std::string &rhs)
+    {
         RTLIL::Cell c;
         c.type = "assign";
         c.parameters.clear();
@@ -1192,46 +1388,58 @@ void MuxTreeOptimization::optimize(RTLIL::Design& design)
         c.connections["lhs"] = lhs;
         c.connections["rhs"] = rhs;
         return c;
-        };
+    };
 
     // 判断 cell 是否为 MUX（容错匹配 "mux" 子串）
-    auto isMuxCell = [](const RTLIL::Cell& cell) -> bool {
+    auto isMuxCell = [](const RTLIL::Cell &cell) -> bool
+    {
         return cell.type.find("mux") != std::string::npos || cell.type == "mux";
-        };
+    };
 
     // 查找 selector/data ports：返回 tuple(data0, data1, sel, ok)
-    auto extractMuxPorts = [](const RTLIL::Cell& cell) -> std::tuple<std::string, std::string, std::string, bool> {
+    auto extractMuxPorts = [](const RTLIL::Cell &cell) -> std::tuple<std::string, std::string, std::string, bool>
+    {
         // 收集所有非输出端口（保持 map 顺序稳定）
         std::vector<std::pair<std::string, std::string>> ports;
-        for (const auto& conn : cell.connections) {
+        for (const auto &conn : cell.connections)
+        {
             // 输出端口在本项目中由 isOutputPortName 判断，调用 here not available; assume caller will skip output
             ports.emplace_back(conn.first, conn.second);
         }
         // Remove output ports (Y/Q/lhs) if present
         std::vector<std::pair<std::string, std::string>> nonOut;
-        for (auto& p : ports) {
-            if (p.first == "Y" || p.first == "\\Y" || p.first == "lhs" || p.first == "Y\\") continue;
+        for (auto &p : ports)
+        {
+            if (p.first == "Y" || p.first == "\\Y" || p.first == "lhs" || p.first == "Y\\")
+                continue;
             nonOut.push_back(p);
         }
         // Try to find selector by name
         std::string selName, d0, d1;
-        for (auto& p : nonOut) {
+        for (auto &p : nonOut)
+        {
             std::string key = p.first;
             // normalize key (strip leading backslash)
-            if (!key.empty() && key[0] == '\\') key = key.substr(1);
+            if (!key.empty() && key[0] == '\\')
+                key = key.substr(1);
             std::string low = key;
-            for (auto& ch : low) ch = (char)std::tolower(ch);
-            if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0") {
+            for (auto &ch : low)
+                ch = (char)std::tolower(ch);
+            if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0")
+            {
                 selName = p.second;
                 break;
             }
         }
-        if (!selName.empty()) {
+        if (!selName.empty())
+        {
             // collect other two as data0/data1
             std::vector<std::string> data;
-            for (auto& p : nonOut) {
+            for (auto &p : nonOut)
+            {
                 std::string val = p.second;
-                if (val == selName) continue; // unlikely, but skip
+                if (val == selName)
+                    continue; // unlikely, but skip
                 // skip if this port corresponds to selected port name value equal to selName? keep simple
                 // If p.second equals selName that's a signal name collision; still treat as data
                 // Determine counts: pick first two that are not the selector port key
@@ -1240,107 +1448,157 @@ void MuxTreeOptimization::optimize(RTLIL::Design& design)
             // If we found sel by key, find by key rather than value
             // Find the key that matched selector
             std::string selKey;
-            for (auto& p : nonOut) {
+            for (auto &p : nonOut)
+            {
                 std::string key = p.first;
-                if (!key.empty() && key[0] == '\\') key = key.substr(1);
+                if (!key.empty() && key[0] == '\\')
+                    key = key.substr(1);
                 std::string low = key;
-                for (auto& ch : low) ch = (char)std::tolower(ch);
-                if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0") {
+                for (auto &ch : low)
+                    ch = (char)std::tolower(ch);
+                if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0")
+                {
                     selKey = p.first;
                     break;
                 }
             }
-            for (auto& p : nonOut) {
-                if (p.first == selKey) continue;
-                if (d0.empty()) d0 = p.second;
-                else if (d1.empty()) d1 = p.second;
+            for (auto &p : nonOut)
+            {
+                if (p.first == selKey)
+                    continue;
+                if (d0.empty())
+                    d0 = p.second;
+                else if (d1.empty())
+                    d1 = p.second;
             }
-            if (!d0.empty() && !d1.empty() && !selName.empty()) return std::make_tuple(d0, d1, selName, true);
+            if (!d0.empty() && !d1.empty() && !selName.empty())
+                return std::make_tuple(d0, d1, selName, true);
         }
 
         // fallback heuristics: if there are exactly 3 non-output ports, assume order data0,data1,sel
-        if (nonOut.size() == 3) {
+        if (nonOut.size() == 3)
+        {
             return std::make_tuple(nonOut[0].second, nonOut[1].second, nonOut[2].second, true);
         }
         // if exactly 2 (no explicit selector) can't handle
-        if (nonOut.size() == 2) {
+        if (nonOut.size() == 2)
+        {
             // treat second as selector? unlikely; treat as no match
             return std::make_tuple(std::string(), std::string(), std::string(), false);
         }
         // try common key names explicitly
         std::string a, b, s;
-        for (const auto& p : nonOut) {
+        for (const auto &p : nonOut)
+        {
             std::string key = p.first;
-            if (!key.empty() && key[0] == '\\') key = key.substr(1);
-            if (key == "A" || key == "a" || key == "in0" || key == "d0") { a = p.second; continue; }
-            if (key == "B" || key == "b" || key == "in1" || key == "d1") { b = p.second; continue; }
-            std::string low = key; for (auto& ch : low) ch = (char)std::tolower(ch);
-            if (low == "s" || low == "sel" || low == "selector") { s = p.second; continue; }
+            if (!key.empty() && key[0] == '\\')
+                key = key.substr(1);
+            if (key == "A" || key == "a" || key == "in0" || key == "d0")
+            {
+                a = p.second;
+                continue;
+            }
+            if (key == "B" || key == "b" || key == "in1" || key == "d1")
+            {
+                b = p.second;
+                continue;
+            }
+            std::string low = key;
+            for (auto &ch : low)
+                ch = (char)std::tolower(ch);
+            if (low == "s" || low == "sel" || low == "selector")
+            {
+                s = p.second;
+                continue;
+            }
         }
-        if (!a.empty() && !b.empty() && !s.empty()) return std::make_tuple(a, b, s, true);
+        if (!a.empty() && !b.empty() && !s.empty())
+            return std::make_tuple(a, b, s, true);
 
         return std::make_tuple(std::string(), std::string(), std::string(), false);
-        };
+    };
 
     bool globalChanged = true;
-    while (globalChanged) {
+    while (globalChanged)
+    {
         globalChanged = false;
 
-        for (auto& module : design.modules) {
+        for (auto &module : design.modules)
+        {
             bool modChanged = true;
-            while (modChanged) {
+            while (modChanged)
+            {
                 modChanged = false;
 
-                for (size_t i = 0; i < module.cells.size(); ++i) {
-                    RTLIL::Cell& cell = module.cells[i];
-                    if (!isMuxCell(cell)) continue;
+                for (size_t i = 0; i < module.cells.size(); ++i)
+                {
+                    RTLIL::Cell &cell = module.cells[i];
+                    if (!isMuxCell(cell))
+                        continue;
 
                     // extract ports
                     std::string d0, d1, sel;
                     bool ok = false;
                     std::tie(d0, d1, sel, ok) = extractMuxPorts(cell);
-                    if (!ok) continue;
+                    if (!ok)
+                        continue;
 
                     // 1) 消除常量 selector
                     long long selVal = 0;
-                    if (parseConstant(sel, selVal)) {
+                    if (parseConstant(sel, selVal))
+                    {
                         // selector is constant
-                        if (selVal == 0) {
+                        if (selVal == 0)
+                        {
                             // replace mux by assign lhs = d0
                             std::string lhs = getCellOutputSignal(cell);
                             module.cells[i] = makeAssignCell(lhs, d0);
-                            modChanged = true; globalChanged = true;
+                            modChanged = true;
+                            globalChanged = true;
                             continue;
                         }
-                        else {
+                        else
+                        {
                             // non-zero -> choose d1
                             std::string lhs = getCellOutputSignal(cell);
                             module.cells[i] = makeAssignCell(lhs, d1);
-                            modChanged = true; globalChanged = true;
+                            modChanged = true;
+                            globalChanged = true;
                             continue;
                         }
                     }
 
                     // 2) 如果两个数据端相同 -> 直接连线
-                    if (!d0.empty() && !d1.empty() && d0 == d1) {
+                    if (!d0.empty() && !d1.empty() && d0 == d1)
+                    {
                         std::string lhs = getCellOutputSignal(cell);
                         module.cells[i] = makeAssignCell(lhs, d0);
-                        modChanged = true; globalChanged = true;
+                        modChanged = true;
+                        globalChanged = true;
                         continue;
                     }
                     bool nestedApplied = false;
                     // find producer of d0 within module.cells: look for cell with output == d0
                     size_t innerIdx = std::numeric_limits<size_t>::max();
-                    for (size_t j = 0; j < module.cells.size(); ++j) {
-                        if (getCellOutputSignal(module.cells[j]) == d0) { innerIdx = j; break; }
+                    for (size_t j = 0; j < module.cells.size(); ++j)
+                    {
+                        if (getCellOutputSignal(module.cells[j]) == d0)
+                        {
+                            innerIdx = j;
+                            break;
+                        }
                     }
-                    if (innerIdx != std::numeric_limits<size_t>::max()) {
-                        RTLIL::Cell& inner = module.cells[innerIdx];
-                        if (isMuxCell(inner)) {
+                    if (innerIdx != std::numeric_limits<size_t>::max())
+                    {
+                        RTLIL::Cell &inner = module.cells[innerIdx];
+                        if (isMuxCell(inner))
+                        {
                             // extract inner ports
-                            std::string ib0, ib1, isel; bool iok = false;
+                            std::string ib0, ib1, isel;
+                            bool iok = false;
                             std::tie(ib0, ib1, isel, iok) = extractMuxPorts(inner);
-                            if (iok && !isel.empty() && isel == sel) {
+                            if (iok && !isel.empty() && isel == sel)
+                            {
                                 // pattern matched: outer selects inner when sel true -> new mux(ib0, d1, sel) but careful order:
                                 // original: out = mux(inner, d1, sel) where inner = mux(ib0, ib1, sel)
                                 // result: out = mux(ib0, d1, sel)
@@ -1354,16 +1612,20 @@ void MuxTreeOptimization::optimize(RTLIL::Design& design)
                                 // fallback to generic names
                                 // map original cell's connection keys (non-output) to new values
                                 std::vector<std::string> nonOutKeys;
-                                for (const auto& conn : cell.connections) {
-                                    if (isOutputPortName(conn.first)) continue;
+                                for (const auto &conn : cell.connections)
+                                {
+                                    if (isOutputPortName(conn.first))
+                                        continue;
                                     nonOutKeys.push_back(conn.first);
                                 }
-                                if (nonOutKeys.size() >= 3) {
+                                if (nonOutKeys.size() >= 3)
+                                {
                                     newMux.connections[nonOutKeys[0]] = ib0;
                                     newMux.connections[nonOutKeys[1]] = d1;
                                     newMux.connections[nonOutKeys[2]] = sel;
                                 }
-                                else {
+                                else
+                                {
                                     // generic
                                     newMux.connections["A"] = ib0;
                                     newMux.connections["B"] = d1;
@@ -1372,45 +1634,62 @@ void MuxTreeOptimization::optimize(RTLIL::Design& design)
                                 newMux.connections["Y"] = lhs;
                                 module.cells[i] = std::move(newMux);
                                 // we may leave inner mux (now unused) for DCE to remove, but attempt to remove if its output no longer used
-                                modChanged = true; globalChanged = true; nestedApplied = true;
+                                modChanged = true;
+                                globalChanged = true;
+                                nestedApplied = true;
                             }
                         }
                     }
-                    if (nestedApplied) continue;
+                    if (nestedApplied)
+                        continue;
 
                     // 4) 冗余选择模式： MUX(a,b,a) 或 MUX(a,b,b) 的安全简化（仅做保守转换）
                     // 若 sel equals d0 and sel is same signal name => MUX(d0, d1, d0) => out = MUX(d0,d1,d0) == d0 ? d0 : d1 == d0 || d1 (等价于 OR)
                     // 为避免误改多位向量或位宽差异，只在 d0 equals sel and d1 is constant 0/1 做简化：
-                    if (!d0.empty() && sel == d0) {
-                        long long v; if (parseConstant(d1, v)) {
+                    if (!d0.empty() && sel == d0)
+                    {
+                        long long v;
+                        if (parseConstant(d1, v))
+                        {
                             // MUX(d0, const, d0) -> when d0==1 choose d0 else choose const -> out = d0 | const (for single bit)
                             // safe simplification when const is 0 -> out == d0; const 1 -> out == 1
-                            if (v == 0) {
+                            if (v == 0)
+                            {
                                 std::string lhs = getCellOutputSignal(cell);
                                 module.cells[i] = makeAssignCell(lhs, d0);
-                                modChanged = true; globalChanged = true;
+                                modChanged = true;
+                                globalChanged = true;
                                 continue;
                             }
-                            if (v == 1) {
+                            if (v == 1)
+                            {
                                 std::string lhs = getCellOutputSignal(cell);
                                 module.cells[i] = makeAssignCell(lhs, std::to_string(1));
-                                modChanged = true; globalChanged = true;
+                                modChanged = true;
+                                globalChanged = true;
                                 continue;
                             }
                         }
                     }
-                    if (!d1.empty() && sel == d1) {
-                        long long v; if (parseConstant(d0, v)) {
-                            if (v == 0) {
+                    if (!d1.empty() && sel == d1)
+                    {
+                        long long v;
+                        if (parseConstant(d0, v))
+                        {
+                            if (v == 0)
+                            {
                                 std::string lhs = getCellOutputSignal(cell);
                                 module.cells[i] = makeAssignCell(lhs, d1);
-                                modChanged = true; globalChanged = true;
+                                modChanged = true;
+                                globalChanged = true;
                                 continue;
                             }
-                            if (v == 1) {
+                            if (v == 1)
+                            {
                                 std::string lhs = getCellOutputSignal(cell);
                                 module.cells[i] = makeAssignCell(lhs, std::to_string(1));
-                                modChanged = true; globalChanged = true;
+                                modChanged = true;
+                                globalChanged = true;
                                 continue;
                             }
                         }

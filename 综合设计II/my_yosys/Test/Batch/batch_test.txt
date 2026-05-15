@@ -1,4 +1,4 @@
-﻿Test/Single/single_test_1.v
+Test/Single/single_test_1.v
 Test/Single/single_test_2.v
 Test/Single/single_test_3.v
 Test/Single/single_test_4.v

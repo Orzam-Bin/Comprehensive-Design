@@ -1,4 +1,4 @@
-// CSE 测试：重复且可交换与不可交换的子表达式
+// CSE Test: Common subexpressions that can be reused vs cannot be reused in assignment expressions
 module single_test_cse;
     wire a;
     wire b;
@@ -8,12 +8,12 @@ module single_test_cse;
     wire z1;
     wire z2;
 
-    // 可合并（and 为交换律）
+    // Can be merged: and can be reused
     assign y1 = a & b;
     assign y2 = a & b;
     assign y3 = y1 | y2;
 
-    // 不可合并（sub 非交换律）
+    // Cannot be merged: sub is not reusable
     assign z1 = a - b;
     assign z2 = a - b;
 endmodule

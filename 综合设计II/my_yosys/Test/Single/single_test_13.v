@@ -1,4 +1,4 @@
-﻿// Test: 乘除运算 (* /)
+// Test: Multiplication (*) and Division (/) operators
 
 module single_test_muldiv;
 

@@ -1,6 +1,6 @@
-﻿module single_test_15
-    wire a;
-    wire b;
+module single_test_15(a, b);
+    input a;
+    input b;
     wire na;
     wire y_and1;
     wire y_and2;

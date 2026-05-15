@@ -63,6 +63,7 @@ enum TokenType {
     TOKEN_LBRACKET,
     TOKEN_RBRACKET,
     TOKEN_COLON,
+    TOKEN_QUESTION,    // ? 三元运算符
 
     // 辅助标记
     TOKEN_EOF,          // 解析结束

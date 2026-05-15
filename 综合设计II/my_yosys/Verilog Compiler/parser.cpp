@@ -177,7 +177,25 @@ std::unique_ptr<ASTNode> Parser::parseAssignStatement() {
 }
 
 std::unique_ptr<ASTNode> Parser::parseExpression() {
-    return parseLogicalOrExpression();
+    // 现在表达式入口支持三元运算，优先级最低（比逻辑或低）
+    return parseConditionalExpression();
+}
+
+// 新增：解析条件（三元）表达式，右结合
+std::unique_ptr<ASTNode> Parser::parseConditionalExpression() {
+    auto condition = parseLogicalOrExpression();
+    if (check(TOKEN_QUESTION)) {
+        advance(); // 跳过 '?'
+        auto trueExpr = parseExpression(); // 允许右侧为任意表达式（包含嵌套三元）
+        expect(TOKEN_COLON, "期望 ':' 在三元表达式中");
+        auto falseExpr = parseExpression();
+        auto condNode = createNode("op", "?:");
+        condNode->children.push_back(std::move(condition));
+        condNode->children.push_back(std::move(trueExpr));
+        condNode->children.push_back(std::move(falseExpr));
+        return condNode;
+    }
+    return condition;
 }
 
 // 优先级最低: | (OR)

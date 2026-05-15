@@ -173,13 +173,6 @@ std::string Lexer::readFile(const std::string& filePath) {
     );
 
     file.close();
-    // 移除 UTF-8 BOM (EF BB BF)
-    if (content.size() >= 3 &&
-        static_cast<unsigned char>(content[0]) == 0xEF &&
-        static_cast<unsigned char>(content[1]) == 0xBB &&
-        static_cast<unsigned char>(content[2]) == 0xBF) {
-        content.erase(0, 3);
-    }
     return content;
 }
 
@@ -366,7 +359,12 @@ Token Lexer::nextToken() {
         }
         break;
     }
-             // 数字解析
+    case '?': {
+        pos_++;
+        token = { TOKEN_QUESTION, "?" };  // 三元运算符问号
+        break;
+    }
+            // 数字解析
     case '0': case '1': case '2': case '3': case '4':
     case '5': case '6': case '7': case '8': case '9': {
         std::string num_str = parseNumber();
@@ -417,3 +415,4 @@ Token Lexer::nextToken() {
 
     return token;
 }
+

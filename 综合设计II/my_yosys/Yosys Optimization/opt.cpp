@@ -1580,18 +1580,547 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
 // 3. 寻找逻辑功能等价但结构更优的替代方案
 // 4. 替换后更新网络结构并迭代执行
 
-void PatternMatching::optimize(RTLIL::Design &design)
+void PatternMatching::optimize(RTLIL::Design& design)
 {
-    // TODO: 实现基于模式匹配的逻辑重构算法
-    // 提示：
-    // 1. 遍历所有模块
-    // 2. 定义基本模式库（可按优先级实现）：
-    //    - 幂等律：a & a -> a, a | a -> a
-    //    - 互补律：a & ~a -> 0, a | ~a -> 1
-    //    - 等幂：a ^ a -> 0, a ^ 0 -> a
-    //    - 吸收律：a & (a | b) -> a, a | (a & b) -> a
-    //    - 分配律：(a & b) | (a & c) -> a & (b | c)
-    // 3. 对每个 cell 检查是否符合某种模式
-    // 4. 如果匹配，替换为更优的结构
-    // 5. 迭代执行直到没有变化
+    auto stripDollar = [](std::string t) -> std::string
+        {
+            if (!t.empty() && t.front() == '$')
+                t = t.substr(1);
+            return t;
+        };
+
+    auto isPureDigits = [](const std::string& s) -> bool
+        {
+            if (s.empty())
+                return false;
+            for (char c : s)
+                if (!std::isdigit(static_cast<unsigned char>(c)))
+                    return false;
+            return true;
+        };
+
+    // 仅用于本优化的轻量常量解析：支持 0/1、纯十进制、以及 1'b0/1'b1 之类
+    auto parseConst01 = [&](const std::string& s, int& out01) -> bool
+        {
+            if (s == "0")
+            {
+                out01 = 0;
+                return true;
+            }
+            if (s == "1")
+            {
+                out01 = 1;
+                return true;
+            }
+
+            if (isPureDigits(s))
+            {
+                try
+                {
+                    long long v = std::stoll(s);
+                    if (v == 0 || v == 1)
+                    {
+                        out01 = static_cast<int>(v);
+                        return true;
+                    }
+                }
+                catch (...)
+                {
+                }
+                return false;
+            }
+
+            size_t q = s.find('\'');
+            if (q != std::string::npos && q + 2 < s.size())
+            {
+                char base = static_cast<char>(std::tolower(static_cast<unsigned char>(s[q + 1])));
+                std::string tail = s.substr(q + 2);
+                if (base == 'b' && (tail == "0" || tail == "1"))
+                {
+                    out01 = (tail == "1") ? 1 : 0;
+                    return true;
+                }
+            }
+            return false;
+        };
+
+    auto makeAssign = [&](RTLIL::Cell& cell, const std::string& lhs, const std::string& rhs) -> void
+        {
+            cell.type = "assign";
+            cell.parameters.clear();
+            cell.connections.clear();
+            cell.connections["lhs"] = lhs;
+            cell.connections["rhs"] = rhs;
+        };
+
+    auto makeNot = [&](RTLIL::Cell& cell, const std::string& in, const std::string& out) -> void
+        {
+            cell.type = "not";
+            cell.parameters.clear();
+            cell.connections.clear();
+            cell.connections["A"] = in;
+            cell.connections["Y"] = out;
+        };
+
+    // 若 signal 由 not 驱动，则返回其被取反的源信号，否则返回空
+    auto getNotInputIfDrivenByNot = [&](const std::unordered_map<std::string, size_t>& driver, const RTLIL::Module& module, const std::string& sig) -> std::string
+        {
+            auto it = driver.find(sig);
+            if (it == driver.end())
+                return "";
+            const RTLIL::Cell& drv = module.cells[it->second];
+            if (stripDollar(drv.type) != "not")
+                return "";
+            for (const auto& c : drv.connections)
+            {
+                if (isOutputPortName(c.first))
+                    continue;
+                return c.second;
+            }
+            return "";
+        };
+
+    // 提取 cell 的输入信号（排除输出端口）
+    auto getInputs = [&](const RTLIL::Cell& cell) -> std::vector<std::string>
+        {
+            std::vector<std::string> ins;
+            for (const auto& c : cell.connections)
+            {
+                if (isOutputPortName(c.first))
+                    continue;
+                ins.push_back(c.second);
+            }
+            return ins;
+        };
+
+    // 判定 cell 是否为特定 gate 且是“二输入”（用于安全匹配分配律）
+    auto isBinGate = [&](const RTLIL::Cell& cell, const char* gate, std::string& a, std::string& b) -> bool
+        {
+            if (stripDollar(cell.type) != gate)
+                return false;
+            auto ins = getInputs(cell);
+            if (ins.size() != 2)
+                return false;
+            a = ins[0];
+            b = ins[1];
+            return true;
+        };
+
+    // 为每个模块迭代匹配直到收敛
+    for (auto& module : design.modules)
+    {
+        bool changedModule = true;
+        while (changedModule)
+        {
+            changedModule = false;
+
+            // 建驱动表：signal -> cell index （仅记录有输出的 cell）
+            std::unordered_map<std::string, size_t> driver;
+            driver.reserve(module.cells.size());
+            for (size_t ci = 0; ci < module.cells.size(); ++ci)
+            {
+                std::string out = getCellOutputSignal(module.cells[ci]);
+                if (!out.empty())
+                    driver[out] = ci;
+            }
+
+            // 遍历 cell，匹配并局部重写：每次成功重写后 break，重新建驱动表再来一轮（保守）
+            for (size_t i = 0; i < module.cells.size(); ++i)
+            {
+                RTLIL::Cell& cell = module.cells[i];
+                std::string out = getCellOutputSignal(cell);
+                if (out.empty())
+                    continue;
+
+                std::string type = stripDollar(cell.type);
+                auto ins = getInputs(cell);
+                if (ins.empty())
+                    continue;
+
+                auto applyAndOrXorCommon = [&](const std::string& gate) -> bool
+                    {
+                        if (type != gate)
+                            return false;
+
+                        // 幂等律：a & a -> a, a | a -> a
+                        if (ins.size() == 2 && ins[0] == ins[1])
+                        {
+                            makeAssign(cell, out, ins[0]);
+                            return true;
+                        }
+
+                        // 互补律：a & ~a -> 0, a | ~a -> 1
+                        // 只识别“显式 not cell 驱动”的互补（保守且符合当前 IR）
+                        if (ins.size() == 2)
+                        {
+                            std::string n0 = getNotInputIfDrivenByNot(driver, module, ins[0]);
+                            std::string n1 = getNotInputIfDrivenByNot(driver, module, ins[1]);
+                            if (!n0.empty() && n0 == ins[1])
+                            {
+                                makeAssign(cell, out, (gate == "and") ? "0" : "1");
+                                return true;
+                            }
+                            if (!n1.empty() && n1 == ins[0])
+                            {
+                                makeAssign(cell, out, (gate == "and") ? "0" : "1");
+                                return true;
+                            }
+                        }
+
+                        // 常量相关等幂/恒等：and/or/xor（仅对 0/1 做）
+                        if (ins.size() == 2)
+                        {
+                            int c0 = -1, c1 = -1;
+                            bool k0 = parseConst01(ins[0], c0);
+                            bool k1 = parseConst01(ins[1], c1);
+
+                            if (gate == "and")
+                            {
+                                // a & 0 = 0; a & 1 = a
+                                if ((k0 && c0 == 0) || (k1 && c1 == 0))
+                                {
+                                    makeAssign(cell, out, "0");
+                                    return true;
+                                }
+                                if (k0 && c0 == 1 && !k1)
+                                {
+                                    makeAssign(cell, out, ins[1]);
+                                    return true;
+                                }
+                                if (k1 && c1 == 1 && !k0)
+                                {
+                                    makeAssign(cell, out, ins[0]);
+                                    return true;
+                                }
+                            }
+                            else if (gate == "or")
+                            {
+                                // a | 1 = 1; a | 0 = a
+                                if ((k0 && c0 == 1) || (k1 && c1 == 1))
+                                {
+                                    makeAssign(cell, out, "1");
+                                    return true;
+                                }
+                                if (k0 && c0 == 0 && !k1)
+                                {
+                                    makeAssign(cell, out, ins[1]);
+                                    return true;
+                                }
+                                if (k1 && c1 == 0 && !k0)
+                                {
+                                    makeAssign(cell, out, ins[0]);
+                                    return true;
+                                }
+                            }
+                            else if (gate == "xor")
+                            {
+                                // a ^ a = 0; a ^ 0 = a; a ^ 1 = ~a（这里也做，方便后续传播）
+                                if (ins[0] == ins[1])
+                                {
+                                    makeAssign(cell, out, "0");
+                                    return true;
+                                }
+                                if (k0 && c0 == 0 && !k1)
+                                {
+                                    makeAssign(cell, out, ins[1]);
+                                    return true;
+                                }
+                                if (k1 && c1 == 0 && !k0)
+                                {
+                                    makeAssign(cell, out, ins[0]);
+                                    return true;
+                                }
+                                if (k0 && c0 == 1 && !k1)
+                                {
+                                    makeNot(cell, ins[1], out);
+                                    return true;
+                                }
+                                if (k1 && c1 == 1 && !k0)
+                                {
+                                    makeNot(cell, ins[0], out);
+                                    return true;
+                                }
+                            }
+                        }
+
+                        return false;
+                    };
+
+                // 1) 等价基础规则（幂等/互补/常量）
+                if (applyAndOrXorCommon("and") || applyAndOrXorCommon("or") || applyAndOrXorCommon("xor"))
+                {
+                    changedModule = true;
+                    break;
+                }
+
+                // 2) 吸收律：a & (a | b) -> a；a | (a & b) -> a
+                // 仅对二输入 AND/OR 做保守匹配；内层也要求二输入 and/or
+                if ((type == "and" || type == "or") && ins.size() == 2)
+                {
+                    const std::string& A = ins[0];
+                    const std::string& B = ins[1];
+
+                    auto tryAbsorb = [&](const std::string& outer, const std::string& inner) -> bool
+                        {
+                            auto it = driver.find(inner);
+                            if (it == driver.end())
+                                return false;
+
+                            const RTLIL::Cell& drv = module.cells[it->second];
+                            std::string drvType = stripDollar(drv.type);
+
+                            // a & (a | b) -> a
+                            if (type == "and" && drvType == "or")
+                            {
+                                std::string x, y;
+                                if (!isBinGate(drv, "or", x, y))
+                                    return false;
+                                if (x == outer || y == outer)
+                                {
+                                    makeAssign(cell, out, outer);
+                                    return true;
+                                }
+                            }
+
+                            // a | (a & b) -> a
+                            if (type == "or" && drvType == "and")
+                            {
+                                std::string x, y;
+                                if (!isBinGate(drv, "and", x, y))
+                                    return false;
+                                if (x == outer || y == outer)
+                                {
+                                    makeAssign(cell, out, outer);
+                                    return true;
+                                }
+                            }
+
+                            return false;
+                        };
+
+                    if (tryAbsorb(A, B) || tryAbsorb(B, A))
+                    {
+                        changedModule = true;
+                        break;
+                    }
+                }
+
+                // 3) 分配律（提取公因子）：(a & b) | (a & c) -> a & (b | c)
+                // 以及对偶形式：(a | b) & (a | c) -> a | (b & c)
+                // 仅做二输入 and/or + 二输入 and/or 的组合（保守）
+                if ((type == "or" || type == "and") && ins.size() == 2)
+                {
+                    const std::string& L = ins[0];
+                    const std::string& R = ins[1];
+
+                    auto itL = driver.find(L);
+                    auto itR = driver.find(R);
+                    if (itL != driver.end() && itR != driver.end())
+                    {
+                        const RTLIL::Cell& cL = module.cells[itL->second];
+                        const RTLIL::Cell& cR = module.cells[itR->second];
+
+                        std::string cLType = stripDollar(cL.type);
+                        std::string cRType = stripDollar(cR.type);
+
+                        // 模式 1：OR( AND(a,b), AND(a,c) ) -> AND(a, OR(b,c))
+                        if (type == "or" && cLType == "and" && cRType == "and")
+                        {
+                            std::string a1, b1, a2, b2;
+                            if (isBinGate(cL, "and", a1, b1) && isBinGate(cR, "and", a2, b2))
+                            {
+                                // 找公共项 common
+                                std::string common, x, y;
+                                bool ok = false;
+
+                                if (a1 == a2)
+                                {
+                                    common = a1;
+                                    x = b1;
+                                    y = b2;
+                                    ok = true;
+                                }
+                                else if (a1 == b2)
+                                {
+                                    common = a1;
+                                    x = b1;
+                                    y = a2;
+                                    ok = true;
+                                }
+                                else if (b1 == a2)
+                                {
+                                    common = b1;
+                                    x = a1;
+                                    y = b2;
+                                    ok = true;
+                                }
+                                else if (b1 == b2)
+                                {
+                                    common = b1;
+                                    x = a1;
+                                    y = a2;
+                                    ok = true;
+                                }
+
+                                if (ok)
+                                {
+                                    // 将当前 cell 改写为：out = and(common, t_or)
+                                    // 其中 t_or 用一个“新 wire + 新 cell(or)”实现，避免依赖模块对表达式的隐式支持。
+                                    // wire 名称用 tmp_pm_ 前缀，便于后续 DCE 清理。
+                                    std::string t = "tmp_pm_" + out + "_distr_or";
+
+                                    // 确保 wire 存在（去重插入）
+                                    bool hasWire = false;
+                                    for (const auto& w : module.wires)
+                                    {
+                                        if (w.name == t)
+                                        {
+                                            hasWire = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!hasWire)
+                                    {
+                                        RTLIL::Wire w;
+                                        w.name = t;
+                                        module.wires.push_back(w);
+                                    }
+
+                                    // 插入一个 or cell：t = x | y
+                                    RTLIL::Cell orCell;
+                                    orCell.type = "or";
+                                    orCell.parameters.clear();
+                                    orCell.connections.clear();
+                                    orCell.connections["A"] = x;
+                                    orCell.connections["B"] = y;
+                                    orCell.connections["Y"] = t;
+
+                                    module.cells.push_back(std::move(orCell));
+
+                                    // 当前 cell 改为 and：out = common & t
+                                    cell.type = "and";
+                                    cell.parameters.clear();
+                                    cell.connections.clear();
+                                    cell.connections["A"] = common;
+                                    cell.connections["B"] = t;
+                                    cell.connections["Y"] = out;
+
+                                    changedModule = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // 模式 2（对偶）：AND( OR(a,b), OR(a,c) ) -> OR(a, AND(b,c))
+                        if (type == "and" && cLType == "or" && cRType == "or")
+                        {
+                            std::string a1, b1, a2, b2;
+                            if (isBinGate(cL, "or", a1, b1) && isBinGate(cR, "or", a2, b2))
+                            {
+                                std::string common, x, y;
+                                bool ok = false;
+
+                                if (a1 == a2)
+                                {
+                                    common = a1;
+                                    x = b1;
+                                    y = b2;
+                                    ok = true;
+                                }
+                                else if (a1 == b2)
+                                {
+                                    common = a1;
+                                    x = b1;
+                                    y = a2;
+                                    ok = true;
+                                }
+                                else if (b1 == a2)
+                                {
+                                    common = b1;
+                                    x = a1;
+                                    y = b2;
+                                    ok = true;
+                                }
+                                else if (b1 == b2)
+                                {
+                                    common = b1;
+                                    x = a1;
+                                    y = a2;
+                                    ok = true;
+                                }
+
+                                if (ok)
+                                {
+                                    std::string t = "tmp_pm_" + out + "_distr_and";
+
+                                    bool hasWire = false;
+                                    for (const auto& w : module.wires)
+                                    {
+                                        if (w.name == t)
+                                        {
+                                            hasWire = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!hasWire)
+                                    {
+                                        RTLIL::Wire w;
+                                        w.name = t;
+                                        module.wires.push_back(w);
+                                    }
+
+                                    // 插入一个 and cell：t = x & y
+                                    RTLIL::Cell andCell;
+                                    andCell.type = "and";
+                                    andCell.parameters.clear();
+                                    andCell.connections.clear();
+                                    andCell.connections["A"] = x;
+                                    andCell.connections["B"] = y;
+                                    andCell.connections["Y"] = t;
+
+                                    module.cells.push_back(std::move(andCell));
+
+                                    // 当前 cell 改为 or：out = common | t
+                                    cell.type = "or";
+                                    cell.parameters.clear();
+                                    cell.connections.clear();
+                                    cell.connections["A"] = common;
+                                    cell.connections["B"] = t;
+                                    cell.connections["Y"] = out;
+
+                                    changedModule = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4) not 的简单模式：~~a -> a（这里也做一遍，避免依赖其他 pass 顺序）
+                if (type == "not" && ins.size() >= 1)
+                {
+                    std::string in0 = ins[0];
+                    auto it = driver.find(in0);
+                    if (it != driver.end())
+                    {
+                        const RTLIL::Cell& drv = module.cells[it->second];
+                        if (stripDollar(drv.type) == "not")
+                        {
+                            // inner
+                            for (const auto& c2 : drv.connections)
+                            {
+                                if (isOutputPortName(c2.first))
+                                    continue;
+                                makeAssign(cell, out, c2.second);
+                                changedModule = true;
+                                break;
+                            }
+                            if (changedModule)
+                                break;
+                        }
+                    }
+                }
+            } // end for cells
+        }     // end while changedModule
+    }         // end for modules
 }

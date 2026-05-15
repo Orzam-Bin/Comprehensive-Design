@@ -166,3 +166,4 @@ my_yosys\x64\Debug\my_yosys.exe
 3. **AST 内存管理** — 使用 `std::unique_ptr`，禁止拷贝
 4. **测试驱动** — 新增功能需在 `Test/Single/` 下添加 `.v` 测试用例
 5. **与原版 Yosys 兼容** — 输出结果需能与原生 Yosys 比对验证
+6. **测试用例编码** — 测试用例全部采用 UTF-8 编码格式，且内容无中文

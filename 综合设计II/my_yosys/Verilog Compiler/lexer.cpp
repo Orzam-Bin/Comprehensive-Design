@@ -173,6 +173,13 @@ std::string Lexer::readFile(const std::string& filePath) {
     );
 
     file.close();
+    // 移除 UTF-8 BOM (EF BB BF)
+    if (content.size() >= 3 &&
+        static_cast<unsigned char>(content[0]) == 0xEF &&
+        static_cast<unsigned char>(content[1]) == 0xBB &&
+        static_cast<unsigned char>(content[2]) == 0xBF) {
+        content.erase(0, 3);
+    }
     return content;
 }
 

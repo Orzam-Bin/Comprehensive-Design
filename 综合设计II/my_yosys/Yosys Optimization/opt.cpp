@@ -728,21 +728,289 @@ void ConstantFolding::optimize(RTLIL::Design &design)
 // 4. 将对应的 MUX 节点替换为更简单的连线或常量
 // 例如：y = a ? (a ? b : c) : d 优化为 y = a ? b : d
 
-void MuxTreeOptimization::optimize(RTLIL::Design &design)
+void MuxTreeOptimization::optimize(RTLIL::Design& design)
 {
-    // TODO: 实现MUX树优化算法
-    // 提示：
-    // 1. 遍历所有模块
-    // 2. 查找 MUX 类型的 cell（type == "mux"）
-    // 3. 消除无效分支：
-    //    - MUX(A, B, 1'b0) -> A
-    //    - MUX(A, B, 1'b1) -> B
-    // 4. 简化冗余选择：
-    //    - MUX(A, B, A) -> A & B  （或根据具体情况简化）
-    //    - MUX(A, B, B) -> A & B
-    // 5. 嵌套MUX优化：
-    //    - MUX(MUX(B, C, A), D, A) 其中内层A=外层A -> MUX(B, D, A)
-    // 6. 使用迭代直到没有变化
+    // 辅助：判断字符串是否为纯数字常量或支持的宽度表示（如 1, 32'1, 8'b1010, 4'hF）
+    auto isPureDigits = [](const std::string& s) -> bool {
+        if (s.empty()) return false;
+        for (char c : s) if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+        return true;
+        };
+    auto parseConstant = [&](const std::string& s, long long& outVal) -> bool {
+        if (s.empty()) return false;
+        if (isPureDigits(s)) {
+            try { outVal = std::stoll(s); return true; }
+            catch (...) { return false; }
+        }
+        size_t q = s.find('\'');
+        if (q != std::string::npos && q + 1 < s.size()) {
+            std::string tail = s.substr(q + 1);
+            if ((tail[0] == 'b' || tail[0] == 'B') && tail.size() > 1) {
+                long long acc = 0;
+                for (size_t i = 1; i < tail.size(); ++i) {
+                    char c = tail[i];
+                    if (c == '0' || c == '1') acc = (acc << 1) + (c - '0');
+                    else return false;
+                }
+                outVal = acc;
+                return true;
+            }
+            if ((tail[0] == 'h' || tail[0] == 'H') && tail.size() > 1) {
+                try { outVal = std::stoll(tail.substr(1), nullptr, 16); return true; }
+                catch (...) { return false; }
+            }
+            if (isPureDigits(tail)) {
+                try { outVal = std::stoll(tail); return true; }
+                catch (...) { return false; }
+            }
+        }
+        return false;
+        };
+
+    auto makeAssignCell = [&](const std::string& lhs, const std::string& rhs) {
+        RTLIL::Cell c;
+        c.type = "assign";
+        c.parameters.clear();
+        c.connections.clear();
+        c.connections["lhs"] = lhs;
+        c.connections["rhs"] = rhs;
+        return c;
+        };
+
+    // 判断 cell 是否为 MUX（容错匹配 "mux" 子串）
+    auto isMuxCell = [](const RTLIL::Cell& cell) -> bool {
+        return cell.type.find("mux") != std::string::npos || cell.type == "mux";
+        };
+
+    // 查找 selector/data ports：返回 tuple(data0, data1, sel, ok)
+    auto extractMuxPorts = [](const RTLIL::Cell& cell) -> std::tuple<std::string, std::string, std::string, bool> {
+        // 收集所有非输出端口（保持 map 顺序稳定）
+        std::vector<std::pair<std::string, std::string>> ports;
+        for (const auto& conn : cell.connections) {
+            // 输出端口在本项目中由 isOutputPortName 判断，调用 here not available; assume caller will skip output
+            ports.emplace_back(conn.first, conn.second);
+        }
+        // Remove output ports (Y/Q/lhs) if present
+        std::vector<std::pair<std::string, std::string>> nonOut;
+        for (auto& p : ports) {
+            if (p.first == "Y" || p.first == "\\Y" || p.first == "lhs" || p.first == "Y\\") continue;
+            nonOut.push_back(p);
+        }
+        // Try to find selector by name
+        std::string selName, d0, d1;
+        for (auto& p : nonOut) {
+            std::string key = p.first;
+            // normalize key (strip leading backslash)
+            if (!key.empty() && key[0] == '\\') key = key.substr(1);
+            std::string low = key;
+            for (auto& ch : low) ch = (char)std::tolower(ch);
+            if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0") {
+                selName = p.second;
+                break;
+            }
+        }
+        if (!selName.empty()) {
+            // collect other two as data0/data1
+            std::vector<std::string> data;
+            for (auto& p : nonOut) {
+                std::string val = p.second;
+                if (val == selName) continue; // unlikely, but skip
+                // skip if this port corresponds to selected port name value equal to selName? keep simple
+                // If p.second equals selName that's a signal name collision; still treat as data
+                // Determine counts: pick first two that are not the selector port key
+                // To ensure we used key matching, identify the port key that matched sel earlier
+            }
+            // If we found sel by key, find by key rather than value
+            // Find the key that matched selector
+            std::string selKey;
+            for (auto& p : nonOut) {
+                std::string key = p.first;
+                if (!key.empty() && key[0] == '\\') key = key.substr(1);
+                std::string low = key;
+                for (auto& ch : low) ch = (char)std::tolower(ch);
+                if (low == "s" || low == "sel" || low == "selector" || low == "ctrl" || low == "c" || low == "s0") {
+                    selKey = p.first;
+                    break;
+                }
+            }
+            for (auto& p : nonOut) {
+                if (p.first == selKey) continue;
+                if (d0.empty()) d0 = p.second;
+                else if (d1.empty()) d1 = p.second;
+            }
+            if (!d0.empty() && !d1.empty() && !selName.empty()) return std::make_tuple(d0, d1, selName, true);
+        }
+
+        // fallback heuristics: if there are exactly 3 non-output ports, assume order data0,data1,sel
+        if (nonOut.size() == 3) {
+            return std::make_tuple(nonOut[0].second, nonOut[1].second, nonOut[2].second, true);
+        }
+        // if exactly 2 (no explicit selector) can't handle
+        if (nonOut.size() == 2) {
+            // treat second as selector? unlikely; treat as no match
+            return std::make_tuple(std::string(), std::string(), std::string(), false);
+        }
+        // try common key names explicitly
+        std::string a, b, s;
+        for (const auto& p : nonOut) {
+            std::string key = p.first;
+            if (!key.empty() && key[0] == '\\') key = key.substr(1);
+            if (key == "A" || key == "a" || key == "in0" || key == "d0") { a = p.second; continue; }
+            if (key == "B" || key == "b" || key == "in1" || key == "d1") { b = p.second; continue; }
+            std::string low = key; for (auto& ch : low) ch = (char)std::tolower(ch);
+            if (low == "s" || low == "sel" || low == "selector") { s = p.second; continue; }
+        }
+        if (!a.empty() && !b.empty() && !s.empty()) return std::make_tuple(a, b, s, true);
+
+        return std::make_tuple(std::string(), std::string(), std::string(), false);
+        };
+
+    bool globalChanged = true;
+    while (globalChanged) {
+        globalChanged = false;
+
+        for (auto& module : design.modules) {
+            bool modChanged = true;
+            while (modChanged) {
+                modChanged = false;
+
+                for (size_t i = 0; i < module.cells.size(); ++i) {
+                    RTLIL::Cell& cell = module.cells[i];
+                    if (!isMuxCell(cell)) continue;
+
+                    // extract ports
+                    std::string d0, d1, sel;
+                    bool ok = false;
+                    std::tie(d0, d1, sel, ok) = extractMuxPorts(cell);
+                    if (!ok) continue;
+
+                    // 1) 消除常量 selector
+                    long long selVal = 0;
+                    if (parseConstant(sel, selVal)) {
+                        // selector is constant
+                        if (selVal == 0) {
+                            // replace mux by assign lhs = d0
+                            std::string lhs = getCellOutputSignal(cell);
+                            module.cells[i] = makeAssignCell(lhs, d0);
+                            modChanged = true; globalChanged = true;
+                            continue;
+                        }
+                        else {
+                            // non-zero -> choose d1
+                            std::string lhs = getCellOutputSignal(cell);
+                            module.cells[i] = makeAssignCell(lhs, d1);
+                            modChanged = true; globalChanged = true;
+                            continue;
+                        }
+                    }
+
+                    // 2) 如果两个数据端相同 -> 直接连线
+                    if (!d0.empty() && !d1.empty() && d0 == d1) {
+                        std::string lhs = getCellOutputSignal(cell);
+                        module.cells[i] = makeAssignCell(lhs, d0);
+                        modChanged = true; globalChanged = true;
+                        continue;
+                    }
+
+                    // 3) 嵌套 MUX 优化：匹配 MUX( MUX(b,c,sel), d, sel ) -> MUX(b,d,sel)
+                    //    检查 d0 是否为 mux and its selector equals outer sel
+                    if (isMuxCell(*(RTLIL::Cell*)nullptr) == false) {
+                        // no-op: keep compiler happy (this line intentionally does nothing)
+                    }
+                    // inspect if d0 is produced by a mux cell inside same module
+                    bool nestedApplied = false;
+                    // find producer of d0 within module.cells: look for cell with output == d0
+                    size_t innerIdx = std::numeric_limits<size_t>::max();
+                    for (size_t j = 0; j < module.cells.size(); ++j) {
+                        if (getCellOutputSignal(module.cells[j]) == d0) { innerIdx = j; break; }
+                    }
+                    if (innerIdx != std::numeric_limits<size_t>::max()) {
+                        RTLIL::Cell& inner = module.cells[innerIdx];
+                        if (isMuxCell(inner)) {
+                            // extract inner ports
+                            std::string ib0, ib1, isel; bool iok = false;
+                            std::tie(ib0, ib1, isel, iok) = extractMuxPorts(inner);
+                            if (iok && !isel.empty() && isel == sel) {
+                                // pattern matched: outer selects inner when sel true -> new mux(ib0, d1, sel) but careful order:
+                                // original: out = mux(inner, d1, sel) where inner = mux(ib0, ib1, sel)
+                                // result: out = mux(ib0, d1, sel)
+                                std::string lhs = getCellOutputSignal(cell);
+                                RTLIL::Cell newMux;
+                                newMux.type = cell.type;
+                                newMux.parameters.clear();
+                                newMux.connections.clear();
+                                // construct ports - reuse connection keys from original if possible
+                                // try to find keys for data0, data1, sel in original cell
+                                // fallback to generic names
+                                // map original cell's connection keys (non-output) to new values
+                                std::vector<std::string> nonOutKeys;
+                                for (const auto& conn : cell.connections) {
+                                    if (isOutputPortName(conn.first)) continue;
+                                    nonOutKeys.push_back(conn.first);
+                                }
+                                if (nonOutKeys.size() >= 3) {
+                                    newMux.connections[nonOutKeys[0]] = ib0;
+                                    newMux.connections[nonOutKeys[1]] = d1;
+                                    newMux.connections[nonOutKeys[2]] = sel;
+                                }
+                                else {
+                                    // generic
+                                    newMux.connections["A"] = ib0;
+                                    newMux.connections["B"] = d1;
+                                    newMux.connections["S"] = sel;
+                                }
+                                newMux.connections["Y"] = lhs;
+                                module.cells[i] = std::move(newMux);
+                                // we may leave inner mux (now unused) for DCE to remove, but attempt to remove if its output no longer used
+                                modChanged = true; globalChanged = true; nestedApplied = true;
+                            }
+                        }
+                    }
+                    if (nestedApplied) continue;
+
+                    // 4) 冗余选择模式： MUX(a,b,a) 或 MUX(a,b,b) 的安全简化（仅做保守转换）
+                    // 若 sel equals d0 and sel is same signal name => MUX(d0, d1, d0) => out = MUX(d0,d1,d0) == d0 ? d0 : d1 == d0 || d1 (等价于 OR)
+                    // 为避免误改多位向量或位宽差异，只在 d0 equals sel and d1 is constant 0/1 做简化：
+                    if (!d0.empty() && sel == d0) {
+                        long long v; if (parseConstant(d1, v)) {
+                            // MUX(d0, const, d0) -> when d0==1 choose d0 else choose const -> out = d0 | const (for single bit)
+                            // safe simplification when const is 0 -> out == d0; const 1 -> out == 1
+                            if (v == 0) {
+                                std::string lhs = getCellOutputSignal(cell);
+                                module.cells[i] = makeAssignCell(lhs, d0);
+                                modChanged = true; globalChanged = true;
+                                continue;
+                            }
+                            if (v == 1) {
+                                std::string lhs = getCellOutputSignal(cell);
+                                module.cells[i] = makeAssignCell(lhs, std::to_string(1));
+                                modChanged = true; globalChanged = true;
+                                continue;
+                            }
+                        }
+                    }
+                    if (!d1.empty() && sel == d1) {
+                        long long v; if (parseConstant(d0, v)) {
+                            if (v == 0) {
+                                std::string lhs = getCellOutputSignal(cell);
+                                module.cells[i] = makeAssignCell(lhs, d1);
+                                modChanged = true; globalChanged = true;
+                                continue;
+                            }
+                            if (v == 1) {
+                                std::string lhs = getCellOutputSignal(cell);
+                                module.cells[i] = makeAssignCell(lhs, std::to_string(1));
+                                modChanged = true; globalChanged = true;
+                                continue;
+                            }
+                        }
+                    }
+
+                } // end for each cell
+                // 局部循环结束，继续如果有修改
+            } // end while modChanged
+        } // end for each module
+    } // end while globalChanged
 }
 
 // ==================== PatternMatching: 基于模式匹配的逻辑重构 ====================

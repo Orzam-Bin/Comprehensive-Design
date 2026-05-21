@@ -90,45 +90,9 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
             printDesign(design);
         }
 
+        // 不再进行交互式询问；导出仅在显式请求时进行
         bool shouldExportIl = forceExportIl;
         bool shouldExportDot = forceExportDot;
-
-        if (!forceExportIl && !forceExportDot)
-        {
-            auto askYesNo = [](const std::string &prompt) -> bool
-            {
-                while (true)
-                {
-                    std::cout << prompt;
-                    std::string input;
-                    if (!std::getline(std::cin, input))
-                    {
-                        return false;
-                    }
-
-                    size_t first = input.find_first_not_of(" \t\r\n");
-                    if (first == std::string::npos)
-                    {
-                        return false;
-                    }
-
-                    char choice = static_cast<char>(std::tolower(static_cast<unsigned char>(input[first])));
-                    if (choice == 'y')
-                    {
-                        return true;
-                    }
-                    if (choice == 'n')
-                    {
-                        return false;
-                    }
-
-                    std::cout << "请输入 y 或 n。" << std::endl;
-                }
-            };
-
-            shouldExportIl = askYesNo("\n是否生成 IL 文件? (y/n): ");
-            shouldExportDot = askYesNo("是否生成 .dot 可视化文件? (y/n): ");
-        }
 
         if (shouldExportIl)
         {

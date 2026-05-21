@@ -61,6 +61,12 @@
     <Filter Include="资源文件\Target">
       <UniqueIdentifier>{da845152-e8a4-4a55-aef1-ec9c331579b4}</UniqueIdentifier>
     </Filter>
+    <Filter Include="头文件\Command">
+      <UniqueIdentifier>{f4a547a9-e031-408a-933c-2cb652888c56}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="源文件\Command">
+      <UniqueIdentifier>{bf079a97-814d-4d84-bc94-cd8748c84b87}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Yosys Optimization\opt.cpp">
@@ -83,6 +89,15 @@
     </ClCompile>
     <ClCompile Include="main.cpp">
       <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="Command\command.cpp">
+      <Filter>源文件\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Command\commands.cpp">
+      <Filter>源文件\Command</Filter>
+    </ClCompile>
+    <ClCompile Include="Command\context.cpp">
+      <Filter>源文件\Command</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -116,11 +131,15 @@
     <ClInclude Include="Common\common.h">
       <Filter>头文件\Common</Filter>
     </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <Text Include="Test\Batch\batch_test.txt">
-      <Filter>资源文件\Test\Batch</Filter>
-    </Text>
+    <ClInclude Include="Command\command.h">
+      <Filter>头文件\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Command\context.h">
+      <Filter>头文件\Command</Filter>
+    </ClInclude>
+    <ClInclude Include="Command\commands.h">
+      <Filter>头文件\Command</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="Test\Single\single_test_1.v">
@@ -160,5 +179,6 @@
     <None Include="Test\Single\single_test_15.v">
       <Filter>资源文件\Test\Single</Filter>
     </None>
+    <None Include="Test\Single\dead_test1.v" />
   </ItemGroup>
 </Project>

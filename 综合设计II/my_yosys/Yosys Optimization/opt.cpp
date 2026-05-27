@@ -5,6 +5,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <limits>
 
 namespace
 {
@@ -13,6 +14,13 @@ namespace
     static bool isOutputPortName(const std::string &p)
     {
         return p == "Y" || p == "Q" || p == "lhs";
+    }
+
+    static std::string stripCellTypePrefix(std::string type)
+    {
+        while (!type.empty() && type.front() == '$')
+            type = type.substr(1);
+        return type;
     }
 
     // 从 cell 中取第一个输出信号（Y/Q/lhs），若无返回空字符串
@@ -32,7 +40,8 @@ namespace
     static std::string makeCellSignature(const RTLIL::Cell &cell)
     {
         std::ostringstream ss;
-        ss << "T:" << cell.type << "|";
+        std::string normalizedType = stripCellTypePrefix(cell.type);
+        ss << "T:" << normalizedType << "|";
 
         // parameters: 按 key 排序拼接
         if (!cell.parameters.empty())
@@ -63,10 +72,9 @@ namespace
 
         // 对于 commutative 类型，将仅按信号值进行排序（忽略端口名顺序）
         static const std::unordered_set<std::string> commutative = {
-            "$and", "$or", "$xor", "$add", "$mul", "$eq", "$ne",
-            "$gt", "$lt", "$ge", "$le", "$sub", "$div", "$shl", "$shr"};
+            "and", "or", "xor", "add", "mul", "eq", "ne"};
 
-        if (commutative.find(cell.type) != commutative.end())
+        if (commutative.find(normalizedType) != commutative.end())
         {
             std::vector<std::string> sigs;
             for (auto &p : inputs)
@@ -343,6 +351,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                 for (size_t ci = 0; ci < module.cells.size(); ++ci)
                 {
                     RTLIL::Cell &cell = module.cells[ci];
+                    std::string type = stripCellTypePrefix(cell.type);
                     std::string outSig = getCellOutputSignal(cell);
                     if (outSig.empty())
                         continue;
@@ -381,12 +390,12 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
 
                     if (allConst)
                     {
-                        if (cell.type == "not")
+                        if (type == "not")
                         {
                             value = (nums[0] == 0) ? 1 : 0;
                             determined = true;
                         }
-                        else if (cell.type == "and")
+                        else if (type == "and")
                         {
                             long long acc = ~0LL;
                             for (auto v : nums)
@@ -394,7 +403,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             value = acc;
                             determined = true;
                         }
-                        else if (cell.type == "or")
+                        else if (type == "or")
                         {
                             long long acc = 0;
                             for (auto v : nums)
@@ -402,7 +411,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             value = acc;
                             determined = true;
                         }
-                        else if (cell.type == "xor")
+                        else if (type == "xor")
                         {
                             long long acc = 0;
                             for (auto v : nums)
@@ -410,26 +419,26 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             value = acc;
                             determined = true;
                         }
-                        else if (cell.type == "eq" && nums.size() >= 2)
+                        else if (type == "eq" && nums.size() >= 2)
                         {
                             value = (nums[0] == nums[1]) ? 1 : 0;
                             determined = true;
                         }
-                        else if (cell.type == "add" || cell.type == "sub" || cell.type == "mul" || cell.type == "div")
+                        else if (type == "add" || type == "sub" || type == "mul" || type == "div")
                         {
                             long long acc = nums[0];
                             bool safe = true;
-                            if (cell.type == "add")
+                            if (type == "add")
                             {
                                 for (size_t k = 1; k < nums.size(); ++k)
                                     acc += nums[k];
                             }
-                            else if (cell.type == "sub")
+                            else if (type == "sub")
                             {
                                 for (size_t k = 1; k < nums.size(); ++k)
                                     acc -= nums[k];
                             }
-                            else if (cell.type == "mul")
+                            else if (type == "mul")
                             {
                                 for (size_t k = 1; k < nums.size(); ++k)
                                     acc *= nums[k];
@@ -452,7 +461,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                                 determined = true;
                             }
                         }
-                        else if (cell.type == "shl" && nums.size() >= 2)
+                        else if (type == "shl" && nums.size() >= 2)
                         {
                             long long s = nums[1];
                             if (s >= 0 && s < 63)
@@ -461,7 +470,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                                 determined = true;
                             }
                         }
-                        else if (cell.type == "assign")
+                        else if (type == "assign")
                         {
                             value = nums[0];
                             determined = true;
@@ -493,7 +502,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                         }
                     }
 
-                    if (cell.type == "and")
+                    if (type == "and")
                     {
                         if (foundZero)
                         {
@@ -519,7 +528,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             }
                         }
                     }
-                    else if (cell.type == "or")
+                    else if (type == "or")
                     {
                         if (foundOne)
                         {
@@ -544,7 +553,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             }
                         }
                     }
-                    else if (cell.type == "xor")
+                    else if (type == "xor")
                     {
                         // a ^ 0 -> a ; handle simple case
                         if (foundZero)
@@ -564,7 +573,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             }
                         }
                     }
-                    else if (cell.type == "add")
+                    else if (type == "add")
                     {
                         if (foundZero)
                         {
@@ -583,7 +592,7 @@ void ConstantPropagation::optimize(RTLIL::Design &design)
                             }
                         }
                     }
-                    else if (cell.type == "mul")
+                    else if (type == "mul")
                     {
                         if (foundZero)
                         {
@@ -1550,18 +1559,17 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
                         // selector is constant
                         if (selVal == 0)
                         {
-                            // replace mux by assign lhs = d0
+                            // AST maps A to the true branch and B to the false branch.
                             std::string lhs = getCellOutputSignal(cell);
-                            module.cells[i] = makeAssignCell(lhs, d0);
+                            module.cells[i] = makeAssignCell(lhs, d1);
                             modChanged = true;
                             globalChanged = true;
                             continue;
                         }
                         else
                         {
-                            // non-zero -> choose d1
                             std::string lhs = getCellOutputSignal(cell);
-                            module.cells[i] = makeAssignCell(lhs, d1);
+                            module.cells[i] = makeAssignCell(lhs, d0);
                             modChanged = true;
                             globalChanged = true;
                             continue;
@@ -1679,7 +1687,7 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
                             if (v == 0)
                             {
                                 std::string lhs = getCellOutputSignal(cell);
-                                module.cells[i] = makeAssignCell(lhs, d1);
+                                module.cells[i] = makeAssignCell(lhs, std::to_string(0));
                                 modChanged = true;
                                 globalChanged = true;
                                 continue;

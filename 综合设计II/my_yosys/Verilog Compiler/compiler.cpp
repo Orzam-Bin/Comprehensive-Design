@@ -130,17 +130,18 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
             shouldExportDot = askYesNo("是否生成 .dot 可视化文件? (y/n): ");
         }
 
-        if (shouldExportIl)
+        if (shouldExportIl || shouldExportDot)
         {
             NetlistOptimizerManager::instance().runAll(design);
+        }
 
+        if (shouldExportIl)
+        {
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
             astToRtl.exportToIL(design, ilFilename);
         }
         if (shouldExportDot)
         {
-            NetlistOptimizerManager::instance().runAll(design);
-
             std::string dotFilename = filePath.substr(0, filePath.find_last_of('.')) + ".dot";
             NetPlotter::exportToDot(design, dotFilename);
         }

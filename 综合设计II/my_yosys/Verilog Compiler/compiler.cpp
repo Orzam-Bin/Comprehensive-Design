@@ -18,7 +18,8 @@ static void printAST(ASTNode *node, int depth = 0)
     }
 }
 
-static void printDesign(const RTLIL::Design &design)
+// 内部实现：打印 design 细节
+static void printDesignImpl(const RTLIL::Design &design)
 {
     std::cout << "Design contains " << design.modules.size() << " module(s)." << std::endl;
     for (const auto &module : design.modules)
@@ -37,15 +38,32 @@ static void printDesign(const RTLIL::Design &design)
             {
                 std::cout << "      Connection: " << conn.first << " -> " << conn.second << std::endl;
             }
+            if (!cell.parameters.empty()) {
+                std::cout << "      Parameters: ";
+                bool first = true;
+                for (const auto &p : cell.parameters) {
+                    if (!first) std::cout << ", ";
+                    std::cout << p.first << "=" << p.second;
+                    first = false;
+                }
+                std::cout << std::endl;
+            }
         }
     }
+}
+
+// 公有打印函数，供外部（show_rtlil）调用
+void Compiler::printDesign(const RTLIL::Design &design)
+{
+    printDesignImpl(design);
 }
 
 RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl, bool forceExportDot, bool quiet)
 {
     try
     {
-        const bool quietMode = forceExportIl;
+        // 修正：使用传入的 quiet 参数决定是否打印详细分析
+        const bool quietMode = quiet;
 
         Lexer lexer;
         if (!quietMode)
@@ -87,7 +105,7 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
         if (!quietMode)
         {
             std::cout << "\n===== AST 转换成功，RTLIL 结构如下 =====" << std::endl;
-            printDesign(design);
+            printDesignImpl(design);
         }
 
         // 导出仍然由 forceExportIl/forceExportDot 控制（quiet 不触发导出）

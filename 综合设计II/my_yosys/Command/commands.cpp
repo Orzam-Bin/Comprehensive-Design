@@ -11,6 +11,7 @@
 #include <fstream>
 #include <vector>
 #include <string>
+#include <memory>
 
 // helper
 static std::string toLower(const std::string & s) {
@@ -48,44 +49,53 @@ struct ReadVerilogCommand : public Command {
         // 保存 source path
         DesignContext::instance().setSourceFile(file);
 
-        // 立即编译并保存 RTLIL；在 batch 模式下保持静默
+        // 立即编译并保存 RTLIL；始终静默（不在编译时打印 lexer/ast/rtlil 细节）
         Compiler c;
-        bool quiet = DesignContext::instance().isBatchMode();
-        RTLIL::Design d = c.compile(file, /*forceIl*/ false, /*forceDot*/ false, /*quiet*/ quiet);
+        RTLIL::Design d = c.compile(file, /*forceIl*/ false, /*forceDot*/ false, /*quiet*/ true);
         DesignContext::instance().setDesign(d);
 
-        if (!quiet) {
-            std::cout << "读取成功: 源文件已解析并生成 RTLIL（已保存于上下文）\n";
-            std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
-        }
+        std::cout << "读取成功: 源文件已解析并生成 RTLIL（已保存于上下文）\n";
+        std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
     }
 };
 
 // show_rtlil
 struct ShowRtlilCommand : public Command {
     const char* name() const override { return "show_rtlil"; }
-    const char* help() const override { return "show_rtlil  -- 显示当前 Design 概要"; }
+    const char* help() const override { return "show_rtlil  -- 显示当前 Design 详细 RTLIL（module/wire/cell/connection/parameter）"; }
     void execute(const std::vector<std::string>& args) override {
-        ensureDesignCompiled();
-        const RTLIL::Design& d = DesignContext::instance().getDesign();
-        std::cout << "Design modules: " << d.modules.size() << "\n";
-        for (const auto& m : d.modules) {
-            std::cout << "  module " << m.name << "  wires=" << m.wires.size() << "  cells=" << m.cells.size() << "\n";
+        if (!DesignContext::instance().hasDesign()) {
+            if (!DesignContext::instance().hasSourceFile()) {
+                std::cout << "No design loaded. Use read_verilog <file> first.\n";
+                return;
+            }
+            // 按需编译（静默），然后打印
+            ensureDesignCompiled();
         }
+        const RTLIL::Design& d = DesignContext::instance().getDesign();
+        // 使用 Compiler 提供的打印函数显示详细 RTLIL
+        Compiler::printDesign(d);
     }
 };
 
 // write_il [file]
 struct WriteIlCommand : public Command {
     const char* name() const override { return "write_il"; }
-    const char* help() const override { return "write_il [file]  -- 导出 .il，按需触发编译"; }
+    const char* help() const override { return "write_il [file]  -- 导出当前上下文中的 IL（不自动优化）"; }
     void execute(const std::vector<std::string>& args) override {
-        ensureDesignCompiled();
+        // 要求上下文已有 RTLIL
+        if (!DesignContext::instance().hasDesign()) {
+            throw std::runtime_error("No RTLIL in context. Please run: read_verilog <file> first.");
+        }
+
         std::string out = "Output/design.il";
         if (args.size() >= 2) out = args[1];
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        // 默认先运行优化器再导出（如需修改策略，可调整）
-        NetlistOptimizerManager::instance().runAll(DesignContext::instance().getDesign());
+
+        std::filesystem::path outPath(out);
+        if (!outPath.parent_path().empty())
+            std::filesystem::create_directories(outPath.parent_path());
+
+        // 仅导出当前已存的 RTLIL，不再自动运行优化器
         DesignContext::instance().saveDesignIL(DesignContext::instance().getDesign(), out);
         std::cout << ".il exported to " << out << "\n";
     }

@@ -5,6 +5,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cctype>
 
 namespace
 {
@@ -91,6 +92,12 @@ namespace
         return ss.str();
     }
 
+    static std::string toLowerStr(const std::string &s) {
+        std::string r = s;
+        std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c){ return std::tolower(c); });
+        return r;
+    }
+
 } // namespace
 
 NetlistOptimizerManager &NetlistOptimizerManager::instance()
@@ -110,6 +117,34 @@ void NetlistOptimizerManager::runAll(RTLIL::Design &design)
     {
         opt->optimize(design);
     }
+}
+
+bool NetlistOptimizerManager::runByName(RTLIL::Design &design, const std::string &optName) const
+{
+    if (optName.empty()) return false;
+    std::string nameLower = toLowerStr(optName);
+    for (const auto &opt : optimizers)
+    {
+        std::string oname = opt->name() ? opt->name() : "";
+        if (toLowerStr(oname) == nameLower)
+        {
+            opt->optimize(design);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> NetlistOptimizerManager::listOptimizerNames() const
+{
+    std::vector<std::string> out;
+    out.reserve(optimizers.size());
+    for (const auto &opt : optimizers)
+    {
+        std::string oname = opt->name() ? opt->name() : "";
+        out.push_back(oname);
+    }
+    return out;
 }
 
 // 静态注册所有优化器
@@ -1644,8 +1679,10 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
                         continue;
 
                     // 4) 冗余选择模式： MUX(a,b,a) 或 MUX(a,b,b) 的安全简化（仅做保守转换）
-                    // 若 sel equals d0 and sel is same signal name => MUX(d0, d1, d0) => out = MUX(d0,d1,d0) == d0 ? d0 : d1 == d0 || d1 (等价于 OR)
-                    // 为避免误改多位向量或位宽差异，只在 d0 equals sel and d1 is constant 0/1 做简化：
+                    // 若 sel equals d0 and sel is same signal name value equal to selName? keep simple
+                    // If p.second equals selName that's a signal name collision; still treat as data
+                    // Determine counts: pick first two that are not the selector port key
+                    // To ensure we used key matching, identify the port key that matched sel earlier
                     if (!d0.empty() && sel == d0)
                     {
                         long long v;
@@ -1707,7 +1744,7 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
 // 1. 为电路中的每个节点生成包含少量输入（通常为4-5个）的"切割"（Cut）
 // 2. 将这些切割与预定义的优化模式库进行匹配
 // 3. 寻找逻辑功能等价但结构更优的替代方案
-// 4. 替换后更新网络结构并迭代执行
+// 4. 替换后更新网络结构並迭代执行
 
 void PatternMatching::optimize(RTLIL::Design& design)
 {
@@ -1856,7 +1893,7 @@ void PatternMatching::optimize(RTLIL::Design& design)
             // 遍历 cell，匹配并局部重写：每次成功重写后 break，重新建驱动表再来一轮（保守）
             for (size_t i = 0; i < module.cells.size(); ++i)
             {
-                RTLIL::Cell& cell = module.cells[i];
+                RTLIL::Cell &cell = module.cells[i];
                 std::string out = getCellOutputSignal(cell);
                 if (out.empty())
                     continue;
@@ -2232,11 +2269,11 @@ void PatternMatching::optimize(RTLIL::Design& design)
                     auto it = driver.find(in0);
                     if (it != driver.end())
                     {
-                        const RTLIL::Cell& drv = module.cells[it->second];
+                        const RTLIL::Cell &drv = module.cells[it->second];
                         if (stripDollar(drv.type) == "not")
                         {
                             // inner
-                            for (const auto& c2 : drv.connections)
+                            for (const auto &c2 : drv.connections)
                             {
                                 if (isOutputPortName(c2.first))
                                     continue;

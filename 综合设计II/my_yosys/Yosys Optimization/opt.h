@@ -1,8 +1,8 @@
-﻿
-#pragma once
+﻿#pragma once
 #include "../Netlist Plotter/net.h"
 #include <vector>
 #include <memory>
+#include <string>
 
 // 优化基类
 class NetlistOptimizer
@@ -20,6 +20,12 @@ public:
     static NetlistOptimizerManager &instance();
     void registerOptimizer(std::unique_ptr<NetlistOptimizer> opt);
     void runAll(RTLIL::Design &design);
+
+    // 新增：按名字运行单个优化器（成功返回 true；未找到返回 false）
+    bool runByName(RTLIL::Design &design, const std::string &optName) const;
+
+    // 新增：返回已注册优化器名称列表
+    std::vector<std::string> listOptimizerNames() const;
 
 private:
     NetlistOptimizerManager() = default;

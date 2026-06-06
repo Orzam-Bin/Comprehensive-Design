@@ -12,6 +12,9 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <unordered_map>
+#include <unordered_set>
+#include <functional>
 
 // helper
 static std::string toLower(const std::string & s) {
@@ -118,76 +121,169 @@ struct WriteDotCommand : public Command {
 // opt
 struct OptCommand : public Command {
     const char* name() const override { return "opt"; }
-    const char* help() const override { return "opt  -- 运行已注册的优化器"; }
+    const char* help() const override { return "opt [-pass <name>] | opt -list  -- 运行优化器（全部或指定）"; }
     void execute(const std::vector<std::string>& args) override {
+        // 参数解析：支持 "opt -pass <name>" 与 "opt -list"
+        if (args.size() >= 2) {
+            std::string a1 = toLower(args[1]);
+            if (a1 == "-list" || a1 == "--list") {
+                auto names = NetlistOptimizerManager::instance().listOptimizerNames();
+                std::cout << "Available optimization passes:\n";
+                for (const auto &n : names) std::cout << "  " << n << "\n";
+                return;
+            }
+            if (a1 == "-pass" || a1 == "--pass") {
+                if (args.size() < 3) {
+                    throw std::runtime_error("Usage: opt -pass <name>");
+                }
+                std::string passName = args[2];
+                ensureDesignCompiled();
+                bool ok = NetlistOptimizerManager::instance().runByName(DesignContext::instance().getDesign(), passName);
+                if (!ok) {
+                    std::cout << "Optimizer not found: " << passName << "\n";
+                } else {
+                    std::cout << "Pass applied: " << passName << "\n";
+                }
+                return;
+            }
+        }
+
+        // 默认：运行全部优化器
         ensureDesignCompiled();
         RTLIL::Design& d = DesignContext::instance().getDesign();
         NetlistOptimizerManager::instance().runAll(d);
-        std::cout << "Optimizations applied\n";
+        std::cout << "All optimization passes applied\n";
     }
 };
 
-// equiv_make <golden|gate>
-struct EquivMakeCommand : public Command {
-    const char* name() const override { return "equiv_make"; }
-    const char* help() const override { return "equiv_make <golden|gate>  -- 标记当前 Design 为 golden 或 gate"; }
-    void execute(const std::vector<std::string>& args) override {
-        if (args.size() < 2) throw std::runtime_error("Usage: equiv_make <golden|gate>");
-        ensureDesignCompiled();
-        std::string mode = toLower(args[1]);
-        if (mode == "golden") {
-            DesignContext::instance().setGolden(DesignContext::instance().getDesign());
-            std::cout << "Golden saved\n";
-        } else if (mode == "gate") {
-            DesignContext::instance().setGate(DesignContext::instance().getDesign());
-            std::cout << "Gate saved\n";
-        } else {
-            throw std::runtime_error("Usage: equiv_make <golden|gate>");
+// 替换原有 equiv_make / equiv_check 实现为单个 equiv_check 命令
+static std::string getTopModuleNameFromFile(const std::string &filePath) {
+    std::ifstream ifs(filePath);
+    if (!ifs.is_open()) return "";
+    std::string line;
+    while (std::getline(ifs, line)) {
+        size_t commentPos = line.find("//");
+        if (commentPos != std::string::npos) line = line.substr(0, commentPos);
+        size_t modulePos = line.find("module");
+        if (modulePos != std::string::npos) {
+            size_t nameStart = line.find_first_not_of(" \t", modulePos + 6);
+            if (nameStart == std::string::npos) continue;
+            size_t nameEnd = nameStart;
+            while (nameEnd < line.size()) {
+                char c = line[nameEnd];
+                if (c == ' ' || c == '\t' || c == '(' || c == ';' || c == '\n' || c == '\r') break;
+                ++nameEnd;
+            }
+            if (nameEnd > nameStart) {
+                return line.substr(nameStart, nameEnd - nameStart);
+            }
         }
     }
-};
+    return "";
+}
 
-// equiv_check
 struct EquivCheckCommand : public Command {
     const char* name() const override { return "equiv_check"; }
-    const char* help() const override { return "equiv_check  -- 使用外部 Yosys 比较 golden 与 gate（需要先 equiv_make）"; }
+    const char* help() const override { return "equiv_check  -- 使用真实 Yosys 比较当前上下文（gate）与 Yosys 对源文件生成的 golden"; }
+
     void execute(const std::vector<std::string>& args) override {
-        if (!DesignContext::instance().hasGolden() || !DesignContext::instance().hasGate())
-            throw std::runtime_error("Need both golden and gate designs saved (equiv_make)");
+        // 需要上下文中已有设计和 source 文件路径
+        if (!DesignContext::instance().hasDesign())
+            throw std::runtime_error("No design in context. Run: read_verilog <file> first.");
+        if (!DesignContext::instance().hasSourceFile())
+            throw std::runtime_error("No source file recorded in context.");
 
-        std::filesystem::create_directories("Output/Equiv");
-        std::string goldPath = "Output/Equiv/golden.il";
-        std::string gatePath = "Output/Equiv/gate.il";
-        DesignContext::instance().saveDesignIL(DesignContext::instance().getGolden(), goldPath);
-        DesignContext::instance().saveDesignIL(DesignContext::instance().getGate(), gatePath);
+        const std::string src = DesignContext::instance().getSourceFile();
 
-        std::string outLog = "Output/Equiv/yosys_equiv.log";
-        std::string yosysCmd = "yosys -q -p \"read_ilang " + goldPath + "; read_ilang " + gatePath + "; equiv_simple; equiv_status\"  > \"" + outLog + "\" 2>&1";
-        std::cout << "Running: " << yosysCmd << "\n";
-        int rc = std::system(yosysCmd.c_str());
-        std::ifstream ifs(outLog);
-        if (!ifs.is_open()) {
-            std::cout << "Yosys finished with code " << rc << ", no log found\n";
+        // 创建带时间戳的临时目录 Output/Equiv/YYYYMMDD_HHMMSS
+        std::time_t t = std::time(nullptr);
+        std::tm tm;
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char buf[64];
+        std::strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &tm);
+        std::string tmpDir = std::string("Output/Equiv/") + buf;
+        std::filesystem::create_directories(tmpDir);
+
+        std::string gatePath = tmpDir + "/gate.il";
+        std::string goldPath = tmpDir + "/golden.il";
+        std::string logPath  = tmpDir + "/yosys_equiv.log";
+
+        // 导出我们当前的 design 为 gate.il
+        DesignContext::instance().saveDesignIL(DesignContext::instance().getDesign(), gatePath);
+
+        // 确定 top module：优先从源文件解析，否则用 design 第一个模块
+        std::string top = getTopModuleNameFromFile(src);
+        if (top.empty()) {
+            const auto &d = DesignContext::instance().getDesign();
+            if (!d.modules.empty()) top = d.modules[0].name;
+        }
+        if (top.empty()) {
+            std::cerr << "无法确定 top module 名称，请在源文件中声明模块或先运行 read_verilog 并确保模块名可识别。\n";
             return;
         }
 
+        // 生成 golden.il：调用真实 Yosys 对源文件做相同前处理并输出 ilang
+        {
+            std::ostringstream cmd;
+            cmd << "yosys -q -p \"read_verilog " << src
+                << "; hierarchy -top " << top
+                << "; proc; write_ilang " << goldPath << "\"";
+            std::cout << "Running: " << cmd.str() << "  (generating golden.il)\n";
+            int rc = std::system(cmd.str().c_str());
+            if (rc != 0) {
+                std::cerr << "Yosys failed to generate golden.il (exit code " << rc << "). See " << tmpDir << " for details.\n";
+                return;
+            }
+        }
+
+        // 调用 Yosys 做等价性比较，并把输出写日志
+        {
+            std::ostringstream cmd;
+            cmd << "yosys -q -p \"read_ilang " << goldPath
+                << "; read_ilang " << gatePath
+                << "; equiv_simple; equiv_status\" > \"" << logPath << "\" 2>&1";
+            std::cout << "Running: " << cmd.str() << "  (equivalence check)\n";
+            int rc = std::system(cmd.str().c_str());
+            (void)rc; // 继续查看日志即使 rc != 0
+        }
+
+        // 读取并解析日志
+        std::ifstream ifs(logPath);
+        if (!ifs.is_open()) {
+            std::cerr << "Equivalence run finished but no log found at " << logPath << "\n";
+            return;
+        }
+
+        bool found = false;
+        std::vector<std::string> interesting;
         std::string line;
-        bool foundEquiv = false;
-        std::vector<std::string> matchedLines;
         while (std::getline(ifs, line)) {
             std::string low = line;
             std::transform(low.begin(), low.end(), low.begin(), ::tolower);
-            if (low.find("equiv_status") != std::string::npos || low.find("equivalence") != std::string::npos || low.find("equiv") != std::string::npos) {
-                matchedLines.push_back(line);
-                foundEquiv = true;
+            if (low.find("equiv_status") != std::string::npos ||
+                low.find("equivalence") != std::string::npos ||
+                low.find("equiv") != std::string::npos ||
+                low.find("sat") != std::string::npos ||
+                low.find("unsat") != std::string::npos) {
+                interesting.push_back(line);
+                found = true;
             }
         }
-        if (foundEquiv) {
-            std::cout << "[equiv_check] Yosys output (filtered):\n";
-            for (auto& l : matchedLines) std::cout << "  " << l << "\n";
+
+        std::cout << "[equiv_check] Results (log: " << logPath << ")\n";
+        if (found) {
+            for (const auto &l : interesting) {
+                std::cout << "  " << l << "\n";
+            }
         } else {
-            std::cout << "[equiv_check] 没有在 Yosys 日志中发现明显的 equiv_status 字样，完整日志保存在: " << outLog << "\n";
+            std::cout << "  没有在 Yosys 日志中发现明显的 equiv_status/Equivalence 关键字，完整日志保存在: " << logPath << "\n";
         }
+
+        std::cout << "Temporary files saved in: " << tmpDir << "\n";
     }
 };
 
@@ -245,14 +341,92 @@ struct HelpCommand : public Command {
     }
 };
 
+// status: 列出当前 Design 的统计信息（每模块 wires/cells，总计，层级深度）
+struct StatusCommand : public Command {
+    const char* name() const override { return "status"; }
+    const char* help() const override { return "status  -- 列出当前 Design 的统计信息（Cell 数、Wire 数、层级深度）"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        const RTLIL::Design& design = DesignContext::instance().getDesign();
+
+        size_t total_wires = 0;
+        size_t total_cells = 0;
+
+        // 模块名 -> index
+        std::unordered_map<std::string, size_t> nameToIdx;
+        for (size_t i = 0; i < design.modules.size(); ++i) {
+            nameToIdx[design.modules[i].name] = i;
+        }
+
+        std::cout << "Module statistics:\n";
+        for (size_t i = 0; i < design.modules.size(); ++i) {
+            const auto& m = design.modules[i];
+            size_t wc = m.wires.size();
+            size_t cc = m.cells.size();
+            total_wires += wc;
+            total_cells += cc;
+            std::cout << "  " << m.name << " : wires=" << wc << "  cells=" << cc << "\n";
+        }
+
+        // 构建模块实例化图：若 cell.type 与某模块名相同，则视为实例化边
+        size_t n = design.modules.size();
+        std::vector<std::vector<size_t>> adj(n);
+        for (size_t i = 0; i < n; ++i) {
+            for (const auto& cell : design.modules[i].cells) {
+                std::string ctype = cell.type;
+                // 兼容性：去掉可能的前导 '\' 或 '$'
+                if (!ctype.empty() && (ctype[0] == '\\' || ctype[0] == '$')) ctype = ctype.substr(1);
+                auto it = nameToIdx.find(ctype);
+                if (it != nameToIdx.end()) {
+                    adj[i].push_back(it->second);
+                }
+            }
+        }
+
+        // DFS 计算最长路径（层级深度）
+        std::vector<int> memo(n, -1);
+        std::vector<int> state(n, 0); // 0 unvisited, 1 visiting, 2 done
+        bool cycle = false;
+        std::function<int(size_t)> dfs = [&](size_t u)->int {
+            if (state[u] == 1) { cycle = true; return 0; } // 回边检测
+            if (state[u] == 2) return memo[u];
+            state[u] = 1;
+            int best = 1;
+            for (size_t v : adj[u]) {
+                int sub = dfs(v);
+                if (sub + 1 > best) best = sub + 1;
+            }
+            state[u] = 2;
+            memo[u] = best;
+            return best;
+            };
+
+        int maxDepth = 0;
+        for (size_t i = 0; i < n; ++i) {
+            int d = dfs(i);
+            if (d > maxDepth) maxDepth = d;
+        }
+
+        std::cout << "\nTotals: wires=" << total_wires << "  cells=" << total_cells << "\n";
+        if (n == 0) {
+            std::cout << "Hierarchy depth: 0 (no modules)\n";
+        }
+        else if (cycle) {
+            std::cout << "Hierarchy depth: " << maxDepth << " (cycle detected in module instantiation graph)\n";
+        }
+        else {
+            std::cout << "Hierarchy depth: " << maxDepth << "\n";
+        }
+    }
+};
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<OptCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteIlCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteDotCommand>());
-    CommandRegistry::instance().registerCommand(std::make_unique<EquivMakeCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<EquivCheckCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<SourceCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<HelpCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<StatusCommand>());
 }

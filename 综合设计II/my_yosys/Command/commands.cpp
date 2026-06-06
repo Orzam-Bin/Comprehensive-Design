@@ -9,66 +9,55 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <vector>
+#include <string>
 
-// helper to lowercase
+// helper
 static std::string toLower(const std::string & s) {
     std::string r = s;
     std::transform(r.begin(), r.end(), r.begin(), ::tolower);
     return r;
 }
 
-// read_verilog <file>
+// Ensure design compiled: if no RTLIL yet but source file exists, compile immediately (quiet when batch mode)
+static void ensureDesignCompiled() {
+    if (DesignContext::instance().hasDesign()) return;
+    if (!DesignContext::instance().hasSourceFile()) {
+        throw std::runtime_error("No design loaded and no source file set. Use read_verilog <file> first.");
+    }
+    std::string src = DesignContext::instance().getSourceFile();
+    Compiler c;
+    bool quiet = DesignContext::instance().isBatchMode();
+    if (!quiet) std::cout << "Compiling source: " << src << " ..." << std::endl;
+    RTLIL::Design d = c.compile(src, /*forceIl*/ false, /*forceDot*/ false, /*quiet*/ quiet);
+    DesignContext::instance().setDesign(d);
+}
+
+// read_verilog <file> : 立即编译并存储 RTLIL（不打印结构）
 struct ReadVerilogCommand : public Command {
     const char* name() const override { return "read_verilog"; }
-    const char* help() const override { return "read_verilog <file>  -- 读取 Verilog 并生成 Design"; }
+    const char* help() const override { return "read_verilog <file>  -- 读取并生成 RTLIL（不打印），结果保存在上下文"; }
     void execute(const std::vector<std::string>& args) override {
         if (args.size() < 2) throw std::runtime_error("Usage: read_verilog <file>");
         std::string file = args[1];
+        // 验证存在
+        std::ifstream ifs(file);
+        if (!ifs.is_open()) throw std::runtime_error("Cannot open file: " + file);
+        ifs.close();
+
+        // 保存 source path
+        DesignContext::instance().setSourceFile(file);
+
+        // 立即编译并保存 RTLIL；在 batch 模式下保持静默
         Compiler c;
-        std::cout << "Compiling (mine) " << file << " ...\n";
-        RTLIL::Design d = c.compile(file, false, false);
+        bool quiet = DesignContext::instance().isBatchMode();
+        RTLIL::Design d = c.compile(file, /*forceIl*/ false, /*forceDot*/ false, /*quiet*/ quiet);
         DesignContext::instance().setDesign(d);
-        std::cout << "Design loaded: modules=" << d.modules.size() << "\n";
-    }
-};
 
-// write_dot [file]
-struct WriteDotCommand : public Command {
-    const char* name() const override { return "write_dot"; }
-    const char* help() const override { return "write_dot [file]  -- 导出 DOT"; }
-    void execute(const std::vector<std::string>& args) override {
-        if (!DesignContext::instance().hasDesign()) throw std::runtime_error("No design loaded");
-        std::string out = "Output/graph.dot";
-        if (args.size() >= 2) out = args[1];
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out);
-        std::cout << "DOT exported to " << out << "\n";
-    }
-};
-
-// write_il [file]
-struct WriteIlCommand : public Command {
-    const char* name() const override { return "write_il"; }
-    const char* help() const override { return "write_il [file]  -- 导出 .il"; }
-    void execute(const std::vector<std::string>& args) override {
-        if (!DesignContext::instance().hasDesign()) throw std::runtime_error("No design loaded");
-        std::string out = "Output/design.il";
-        if (args.size() >= 2) out = args[1];
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        DesignContext::instance().saveDesignIL(DesignContext::instance().getDesign(), out);
-        std::cout << ".il exported to " << out << "\n";
-    }
-};
-
-// opt
-struct OptCommand : public Command {
-    const char* name() const override { return "opt"; }
-    const char* help() const override { return "opt  -- 运行已注册的优化器"; }
-    void execute(const std::vector<std::string>& args) override {
-        if (!DesignContext::instance().hasDesign()) throw std::runtime_error("No design loaded");
-        RTLIL::Design& d = DesignContext::instance().getDesign();
-        NetlistOptimizerManager::instance().runAll(d);
-        std::cout << "Optimizations applied\n";
+        if (!quiet) {
+            std::cout << "读取成功: 源文件已解析并生成 RTLIL（已保存于上下文）\n";
+            std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
+        }
     }
 };
 
@@ -77,12 +66,54 @@ struct ShowRtlilCommand : public Command {
     const char* name() const override { return "show_rtlil"; }
     const char* help() const override { return "show_rtlil  -- 显示当前 Design 概要"; }
     void execute(const std::vector<std::string>& args) override {
-        if (!DesignContext::instance().hasDesign()) { std::cout << "No design loaded\n"; return; }
+        ensureDesignCompiled();
         const RTLIL::Design& d = DesignContext::instance().getDesign();
         std::cout << "Design modules: " << d.modules.size() << "\n";
         for (const auto& m : d.modules) {
             std::cout << "  module " << m.name << "  wires=" << m.wires.size() << "  cells=" << m.cells.size() << "\n";
         }
+    }
+};
+
+// write_il [file]
+struct WriteIlCommand : public Command {
+    const char* name() const override { return "write_il"; }
+    const char* help() const override { return "write_il [file]  -- 导出 .il，按需触发编译"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        std::string out = "Output/design.il";
+        if (args.size() >= 2) out = args[1];
+        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+        // 默认先运行优化器再导出（如需修改策略，可调整）
+        NetlistOptimizerManager::instance().runAll(DesignContext::instance().getDesign());
+        DesignContext::instance().saveDesignIL(DesignContext::instance().getDesign(), out);
+        std::cout << ".il exported to " << out << "\n";
+    }
+};
+
+// write_dot [file]
+struct WriteDotCommand : public Command {
+    const char* name() const override { return "write_dot"; }
+    const char* help() const override { return "write_dot [file]  -- 导出 DOT"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        std::string out = "Output/graph.dot";
+        if (args.size() >= 2) out = args[1];
+        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out);
+        std::cout << "DOT exported to " << out << "\n";
+    }
+};
+
+// opt
+struct OptCommand : public Command {
+    const char* name() const override { return "opt"; }
+    const char* help() const override { return "opt  -- 运行已注册的优化器"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        RTLIL::Design& d = DesignContext::instance().getDesign();
+        NetlistOptimizerManager::instance().runAll(d);
+        std::cout << "Optimizations applied\n";
     }
 };
 
@@ -92,17 +123,15 @@ struct EquivMakeCommand : public Command {
     const char* help() const override { return "equiv_make <golden|gate>  -- 标记当前 Design 为 golden 或 gate"; }
     void execute(const std::vector<std::string>& args) override {
         if (args.size() < 2) throw std::runtime_error("Usage: equiv_make <golden|gate>");
-        if (!DesignContext::instance().hasDesign()) throw std::runtime_error("No design loaded");
+        ensureDesignCompiled();
         std::string mode = toLower(args[1]);
         if (mode == "golden") {
             DesignContext::instance().setGolden(DesignContext::instance().getDesign());
             std::cout << "Golden saved\n";
-        }
-        else if (mode == "gate") {
+        } else if (mode == "gate") {
             DesignContext::instance().setGate(DesignContext::instance().getDesign());
             std::cout << "Gate saved\n";
-        }
-        else {
+        } else {
             throw std::runtime_error("Usage: equiv_make <golden|gate>");
         }
     }
@@ -122,7 +151,6 @@ struct EquivCheckCommand : public Command {
         DesignContext::instance().saveDesignIL(DesignContext::instance().getGolden(), goldPath);
         DesignContext::instance().saveDesignIL(DesignContext::instance().getGate(), gatePath);
 
-        // 构造 Yosys 调用脚本并重定向输出到文件以便后处理
         std::string outLog = "Output/Equiv/yosys_equiv.log";
         std::string yosysCmd = "yosys -q -p \"read_ilang " + goldPath + "; read_ilang " + gatePath + "; equiv_simple; equiv_status\"  > \"" + outLog + "\" 2>&1";
         std::cout << "Running: " << yosysCmd << "\n";
@@ -133,7 +161,6 @@ struct EquivCheckCommand : public Command {
             return;
         }
 
-        // 基本解析：寻找 'equiv_status' 或 'Equivalence' 字样
         std::string line;
         bool foundEquiv = false;
         std::vector<std::string> matchedLines;
@@ -148,8 +175,7 @@ struct EquivCheckCommand : public Command {
         if (foundEquiv) {
             std::cout << "[equiv_check] Yosys output (filtered):\n";
             for (auto& l : matchedLines) std::cout << "  " << l << "\n";
-        }
-        else {
+        } else {
             std::cout << "[equiv_check] 没有在 Yosys 日志中发现明显的 equiv_status 字样，完整日志保存在: " << outLog << "\n";
         }
     }
@@ -158,20 +184,20 @@ struct EquivCheckCommand : public Command {
 // source <script>
 struct SourceCommand : public Command {
     const char* name() const override { return "source"; }
-    const char* help() const override { return "source <script.txt>  -- 执行脚本"; }
+    const char* help() const override { return "source <script.txt>  -- 执行脚本（batch 模式）"; }
     void execute(const std::vector<std::string>& args) override {
         if (args.size() < 2) throw std::runtime_error("Usage: source <script.txt>");
         std::string path = args[1];
         std::ifstream ifs(path);
         if (!ifs.is_open()) throw std::runtime_error("Cannot open script: " + path);
         std::string line;
+        // 开启 batch 模式
+        DesignContext::instance().setBatchMode(true);
         while (std::getline(ifs, line)) {
-            // skip comments/empty
             size_t f = line.find_first_not_of(" \t\r\n");
             if (f == std::string::npos) continue;
             std::string t = line.substr(f);
             if (t.empty() || t[0] == '#') continue;
-            std::cout << "[Script] => " << t << "\n";
             try {
                 CommandRegistry::instance().executeLine(t);
             }
@@ -180,6 +206,8 @@ struct SourceCommand : public Command {
                 // 错误恢复：继续下一行
             }
         }
+        // 关闭 batch 模式
+        DesignContext::instance().setBatchMode(false);
     }
 };
 
@@ -209,10 +237,10 @@ struct HelpCommand : public Command {
 
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
-    CommandRegistry::instance().registerCommand(std::make_unique<WriteDotCommand>());
-    CommandRegistry::instance().registerCommand(std::make_unique<WriteIlCommand>());
-    CommandRegistry::instance().registerCommand(std::make_unique<OptCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<OptCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<WriteIlCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<WriteDotCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<EquivMakeCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<EquivCheckCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<SourceCommand>());

@@ -8,5 +8,6 @@
 class Compiler
 {
 public:
-	RTLIL::Design compile(const std::string &filePath, bool forceExportIl = false, bool forceExportDot = false);
+    // 保留原两个导出参数，新增 quiet (默认 false) 用于仅静默模式（不触发导出）
+    RTLIL::Design compile(const std::string &filePath, bool forceExportIl = false, bool forceExportDot = false, bool quiet = false);
 };

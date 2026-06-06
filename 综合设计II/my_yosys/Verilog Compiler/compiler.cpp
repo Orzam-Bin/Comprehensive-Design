@@ -41,7 +41,7 @@ static void printDesign(const RTLIL::Design &design)
     }
 }
 
-RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl, bool forceExportDot)
+RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl, bool forceExportDot, bool quiet)
 {
     try
     {
@@ -90,21 +90,16 @@ RTLIL::Design Compiler::compile(const std::string &filePath, bool forceExportIl,
             printDesign(design);
         }
 
-        // 不再进行交互式询问；导出仅在显式请求时进行
-        bool shouldExportIl = forceExportIl;
-        bool shouldExportDot = forceExportDot;
-
-        if (shouldExportIl)
+        // 导出仍然由 forceExportIl/forceExportDot 控制（quiet 不触发导出）
+        if (forceExportIl)
         {
             NetlistOptimizerManager::instance().runAll(design);
-
             std::string ilFilename = filePath.substr(0, filePath.find_last_of('.')) + ".il";
             astToRtl.exportToIL(design, ilFilename);
         }
-        if (shouldExportDot)
+        if (forceExportDot)
         {
             NetlistOptimizerManager::instance().runAll(design);
-
             std::string dotFilename = filePath.substr(0, filePath.find_last_of('.')) + ".dot";
             NetPlotter::exportToDot(design, dotFilename);
         }

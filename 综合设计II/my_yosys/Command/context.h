@@ -7,12 +7,22 @@ class DesignContext {
 public:
     static DesignContext& instance();
 
-    // 存/取当前 design（拷贝）
+    // 直接保存/获取已生成的 RTLIL
     void setDesign(const RTLIL::Design& d);
     bool hasDesign() const;
-    RTLIL::Design& getDesign(); // 若无 design 抛异常
+    RTLIL::Design& getDesign();
 
-    // 支持 golden / gate 两个槽位（用于等价性验证）
+    // 保存源文件路径（可用于重编译/显示来源）
+    void setSourceFile(const std::string& path);
+    bool hasSourceFile() const;
+    const std::string& getSourceFile() const;
+    void clearSourceFile();
+
+    // batch 模式（脚本执行时设为 true）：read_verilog 在 batch 时静默编译
+    void setBatchMode(bool v);
+    bool isBatchMode() const;
+
+    // golden/gate 用于 equiv
     void setGolden(const RTLIL::Design& d);
     void setGate(const RTLIL::Design& d);
     bool hasGolden() const;
@@ -20,7 +30,6 @@ public:
     RTLIL::Design& getGolden();
     RTLIL::Design& getGate();
 
-    // 将 design 导出为简单 .il 文本（用于 equiv_check 导出）
     void saveDesignIL(const RTLIL::Design& d, const std::string& path) const;
 
 private:
@@ -28,4 +37,6 @@ private:
     std::unique_ptr<RTLIL::Design> design_;
     std::unique_ptr<RTLIL::Design> golden_;
     std::unique_ptr<RTLIL::Design> gate_;
+    std::string sourceFilePath_;
+    bool batchMode_ = false;
 };

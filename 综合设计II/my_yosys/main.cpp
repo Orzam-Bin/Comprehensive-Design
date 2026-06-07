@@ -3,6 +3,10 @@
 #include <sstream>
 #include <filesystem>
 #include <fstream>
+#include <vector>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 
 #include "./Verilog Compiler/compiler.h"
 #include "./Netlist Plotter/net.h"
@@ -12,32 +16,154 @@
 #include "Command/context.h"
 #include "Command/commands.h" // 新增：注册命令
 
+#ifdef _WIN32
+#include <conio.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+static std::string trimLeft(const std::string &s) {
+    size_t f = s.find_first_not_of(" \t");
+    return (f==std::string::npos) ? std::string() : s.substr(f);
+}
+
+static std::string toLowerStr(const std::string &s) {
+    std::string r = s;
+    std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c){ return std::tolower(c); });
+    return r;
+}
+
+// 从已注册命令中返回名字列表（小写）
+static std::vector<std::string> getRegisteredCommandNames() {
+    std::vector<std::string> out;
+    auto cmds = CommandRegistry::instance().listAll();
+    out.reserve(cmds.size());
+    for (auto c : cmds) out.push_back(std::string(c->name()));
+    return out;
+}
+
+// 在交互提示下逐字符读取一行，支持 Tab 补全（仅命令名）
+static std::string readLineWithTabCompletion(const std::string &prompt) {
+#ifdef _WIN32
+    std::string buffer;
+    std::cout << prompt << std::flush;
+    while (true) {
+        int ch = _getch();
+        if (ch == 0 || ch == 224) {
+            // 扩展键（箭头等），忽略后续码
+            int ch2 = _getch();
+            (void)ch2;
+            continue;
+        }
+        if (ch == 9) { // Tab
+            // 寻找当前 token（命令名）——从行首到第一个空白
+            size_t pos = buffer.find_first_of(" \t");
+            std::string prefix = (pos==std::string::npos) ? buffer : buffer.substr(0,pos);
+            std::string lowpre = toLowerStr(prefix);
+            auto names = getRegisteredCommandNames();
+            std::vector<std::string> matches;
+            for (auto &n : names) {
+                if (toLowerStr(n).find(lowpre) == 0) matches.push_back(n);
+            }
+            if (matches.empty()) {
+                // 无匹配，响铃
+                std::cout << '\a' << std::flush;
+            } else if (matches.size() == 1) {
+                // 唯一匹配，补全到缓冲并回显补全剩余部分
+                std::string completion = matches[0];
+                if (completion.size() > prefix.size()) {
+                    std::string suffix = completion.substr(prefix.size());
+                    buffer += suffix;
+                    std::cout << suffix << std::flush;
+                }
+            } else {
+                // 多个候选：换行列出，然后重画提示与当前缓冲
+                std::cout << std::endl;
+                for (auto &m : matches) std::cout << "  " << m << std::endl;
+                std::cout << prompt << buffer << std::flush;
+            }
+            continue;
+        }
+        if (ch == 13) { // Enter
+            std::cout << std::endl;
+            return buffer;
+        }
+        if (ch == 8) { // Backspace
+            if (!buffer.empty()) {
+                buffer.pop_back();
+                // 处理退格显示：退一格，覆盖，退回
+                std::cout << "\b \b" << std::flush;
+            } else {
+                // 空时响铃
+                std::cout << '\a' << std::flush;
+            }
+            continue;
+        }
+        // 常规字符，回显并追加
+        buffer.push_back(static_cast<char>(ch));
+        std::cout << static_cast<char>(ch) << std::flush;
+    }
+#else
+    // POSIX 简单实现：不处理按键级别（回退到 getline），但支持 Tab 显示匹配列表在回车后处理
+    // 若需要完整 POSIX 按键处理，可用 termios/poll 实现；这里为简洁降级实现。
+    std::string line;
+    std::cout << prompt;
+    if (!std::getline(std::cin, line)) return std::string();
+    // 如果行包含 Tab 字符（用户可能输入 \t），在回车后列出候选并返回原行
+    if (line.find('\t') != std::string::npos) {
+        // 以首 token 作为前缀
+        size_t pos = line.find_first_of(" \t");
+        std::string prefix = (pos==std::string::npos) ? line : line.substr(0,pos);
+        std::string lowpre = toLowerStr(prefix);
+        auto names = getRegisteredCommandNames();
+        std::vector<std::string> matches;
+        for (auto &n : names) {
+            if (toLowerStr(n).find(lowpre) == 0) matches.push_back(n);
+        }
+        if (matches.size() == 1) {
+            // 用唯一匹配替换首 token
+            if (pos==std::string::npos) line = matches[0];
+            else line = matches[0] + line.substr(pos);
+        } else if (!matches.empty()) {
+            std::cout << std::endl;
+            for (auto &m : matches) std::cout << "  " << m << std::endl;
+        } else {
+            std::cout << '\a' << std::endl;
+        }
+    }
+    return line;
+#endif
+}
+
 void printHelp()
 {
     std::cout << "========================================================================================================================" << std::endl;
     std::cout << "My Yosys Interactive shell - 自动 Verilog 综合优化工具" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
-    std::cout << "当前为交互模式，输入 'exit' 或 'quit' 退出" << std::endl;
+    std::cout << "当前为交互模式，输入 'exit' 或 'quit' 退出 " << std::endl; 
+    std::cout << "输入命令时，可使用Tab键进行自动补全 " << std::endl;
     std::cout << std::endl;
     std::cout << "支持的命令格式" << std::endl;
     std::cout << std::endl;
     std::cout << "1. 单文件处理模式:" << std::endl;
-    std::cout << "   命令: <verilog_file.v> <mode>" << std::endl;
-    std::cout << "   说明:" << std::endl;
-    std::cout << "     <verilog_file.v>  : 需要编译的单个 Verilog 文件路径（支持 .v 或 .sv 扩展名）" << std::endl;
-    std::cout << "     <mode>            : 编译模式" << std::endl;
-    std::cout << "                           - 'mine'  : 使用本项目的自动编译前端进行综合" << std::endl;
-    std::cout << "                           - 'yosys' : 调用原生 Yosys 工具进行综合" << std::endl;
+    std::cout << "   命令:" << std::endl;
+    std::cout << "     read_verilog <a.v>   : 读取并编译单个 Verilog 文件，需输入详细路径（支持 .v 或 .sv 扩展名）" << std::endl;
+    std::cout << "     show_rtlil           : 输出当前rtlil的结构" << std::endl;
+    std::cout << "     opt                  : 运行所有优化算法" << std::endl;
+    std::cout << "     opt -pass <name>     : 运行特定优化算法" << std::endl;
+    std::cout << "     opt -list            : 输出所有优化算法名称" << std::endl;
+    std::cout << "     write_il <name.il>   : 将目前rtlil输出为il文件，可指定输出路径与名字" << std::endl;
+    std::cout << "     write_dot <name.dot> : 将目前rtlil输出为dot文件，可指定输出路径与名字" << std::endl;
+	std::cout << "     equiv_check          : 将优化后的文件与 Yosys 生成的文件进行等价性比较" << std::endl;
+    std::cout << "     help                 : 输出帮助信息" << std::endl;
+    std::cout << "     status               : 列出当前 Design 的简要统计信息（Cell 数、Wire 数、层级深度）" << std::endl;
     std::cout << std::endl;
     std::cout << "2. 批处理模式:" << std::endl;
-    std::cout << "   命令: run <script_file.txt>" << std::endl;
-    std::cout << "   说明:" << std::endl;
-    std::cout << "     <script_file.txt> : 包含多条命令的脚本文件路径，每行一条命令" << std::endl;
-    std::cout << "                         支持注释（以 # 开头）和退出命令（exit 或 quit）" << std::endl;
-    std::cout << "                         模式默认为 'mine'，可通过命令指定: run <script_file.txt> <mode>" << std::endl;
+    std::cout << "   命令: " << std::endl;
+    std::cout << "     source <script.txt>  : 包含多条命令的脚本文件路径，每行一条命令" << std::endl;
+    std::cout << "                                支持注释（以 # 开头）和退出命令（exit 或 quit）" << std::endl;
     std::cout << std::endl;
-    std::cout << "示例命令:" << std::endl;
-    std::cout << "  交互示例: read_verilog a.v    show_rtlil    opt    write_il out.il    equiv_make golden    equiv_make gate    equiv_check" << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
 
@@ -177,17 +303,12 @@ void runInteractiveShell()
     // 注册内置命令
     registerBuiltinCommands();
 
-    std::string userInputLine;
     while (true)
     {
-        std::cout << "my_yosys> ";
-        if (!std::getline(std::cin, userInputLine))
-            break;
-
+        std::string userInputLine = readLineWithTabCompletion("my_yosys> ");
+        if (userInputLine.empty()) continue;
         // trim leading
-        size_t f = userInputLine.find_first_not_of(" \t");
-        if (f == std::string::npos) continue;
-        std::string checkStr = userInputLine.substr(f);
+        std::string checkStr = trimLeft(userInputLine);
         if (checkStr.rfind("exit", 0) == 0 || checkStr.rfind("quit", 0) == 0) break;
 
         try {

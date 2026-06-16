@@ -830,6 +830,171 @@ struct WriteAstCommand : public Command {
     }
 };
 
+// trace from/to <signal>
+struct TraceCommand : public Command {
+    const char* name() const override { return "trace"; }
+    const char* help() const override { return "trace from <signal> | trace to <signal>  -- 信号追踪高亮 DOT 图"; }
+    void execute(const std::vector<std::string>& args) override {
+        if (args.size() < 3)
+            throw std::runtime_error("用法: trace from <signal>  或  trace to <signal>");
+        std::string dir = toLower(args[1]);
+        bool forward;
+        if (dir == "from") forward = true;
+        else if (dir == "to") forward = false;
+        else throw std::runtime_error("用法: trace from <signal>  或  trace to <signal>");
+
+        std::string targetSig = args[2];
+        ensureDesignCompiled();
+        const RTLIL::Design& design = DesignContext::instance().getDesign();
+        if (design.modules.empty()) throw std::runtime_error("Design 中没有模块");
+
+        const RTLIL::Module& mod = design.modules[0];
+
+        auto isOutPort = [](const std::string& p) { return p == "Y" || p == "Q" || p == "lhs"; };
+        auto getOutput = [&](const RTLIL::Cell& c) -> std::string {
+            for (const auto& conn : c.connections)
+                if (isOutPort(conn.first)) return conn.second;
+            return "";
+        };
+
+        // 建 driver/consumer 图
+        std::unordered_map<std::string, size_t> driverOf;  // sig -> cell index
+        std::unordered_map<std::string, std::vector<std::string>> consumersOf;  // sig -> list of cells that use it
+        for (size_t i = 0; i < mod.cells.size(); ++i) {
+            std::string out = getOutput(mod.cells[i]);
+            if (!out.empty()) driverOf[out] = i;
+            for (const auto& conn : mod.cells[i].connections) {
+                if (isOutPort(conn.first)) continue;
+                consumersOf[conn.second].push_back(out);
+            }
+        }
+
+        // BFS 找可达信号集
+        std::unordered_set<std::string> reachable;
+        std::vector<std::string> queue;
+        queue.push_back(targetSig);
+        reachable.insert(targetSig);
+
+        std::unordered_set<std::string> tracedCells; // cell output -> cell index
+        while (!queue.empty()) {
+            std::string cur = queue.back(); queue.pop_back();
+            if (forward) {
+                // fan-out: 从当前信号找消费它的 cell 的输出
+                for (const auto& consOut : consumersOf[cur]) {
+                    if (reachable.insert(consOut).second)
+                        queue.push_back(consOut);
+                    tracedCells.insert(consOut);
+                    // 继续传播：该 cell 的输入也加入 reachable
+                    auto it = driverOf.find(consOut);
+                    if (it != driverOf.end()) {
+                        for (const auto& conn : mod.cells[it->second].connections) {
+                            if (isOutPort(conn.first)) continue;
+                            if (reachable.insert(conn.second).second)
+                                queue.push_back(conn.second);
+                        }
+                    }
+                }
+            } else {
+                // fan-in: 从当前信号找驱动它的 cell，然后找该 cell 的输入
+                auto it = driverOf.find(cur);
+                if (it != driverOf.end()) {
+                    tracedCells.insert(cur);
+                    for (const auto& conn : mod.cells[it->second].connections) {
+                        if (isOutPort(conn.first)) continue;
+                        if (reachable.insert(conn.second).second)
+                            queue.push_back(conn.second);
+                    }
+                }
+            }
+        }
+
+        std::cout << "追踪到 " << reachable.size() << " 个相关信号, " << tracedCells.size() << " 个 Cell\n";
+
+        // 生成 DOT
+        std::string outFile = "Output/Trace/trace_" + targetSig + ".dot";
+        std::filesystem::create_directories("Output/Trace/Png");
+
+        std::ofstream ofs(outFile);
+        if (!ofs.is_open()) throw std::runtime_error("无法创建文件: " + outFile);
+
+        auto esc = [](const std::string& s) -> std::string {
+            std::string r;
+            for (char c : s) {
+                if (c == '"') r += "\\\"";
+                else if (c == '\\') r += "\\\\";
+                else r += c;
+            }
+            return r;
+        };
+
+        ofs << "digraph Trace {\nrankdir=LR;\n";
+
+        int sid = 0;
+        std::unordered_map<std::string, std::string> sigIds;
+        auto getSigId = [&](const std::string& sig) {
+            auto it = sigIds.find(sig);
+            if (it != sigIds.end()) return it->second;
+            std::string id = "s" + std::to_string(sid++);
+            sigIds[sig] = id;
+            bool inTrace = reachable.count(sig);
+            bool isTarget = (sig == targetSig);
+            std::string color = isTarget ? "yellow" : (inTrace ? "lightblue" : "lightgray");
+            std::string font = isTarget ? ", fontcolor=red" : "";
+            ofs << "  " << id << " [shape=ellipse, label=\"" << esc(sig)
+                << "\", style=filled, fillcolor=" << color << font << "];\n";
+            return id;
+        };
+
+        int cid = 0;
+        for (size_t i = 0; i < mod.cells.size(); ++i) {
+            const auto& cell = mod.cells[i];
+            std::string out = getOutput(cell);
+            std::string cellId = "c" + std::to_string(cid++);
+            bool inTrace = tracedCells.count(out);
+            std::string color = inTrace ? "lightblue" : "lightgray";
+            std::string pen = inTrace ? ", penwidth=2" : ", penwidth=0.5";
+            std::string border = inTrace ? ", color=blue" : "";
+            ofs << "  " << cellId << " [shape=box, label=\"" << esc(cell.type)
+                << "\", style=filled, fillcolor=" << color << pen << border << "];\n";
+
+            // 输入边
+            for (const auto& conn : cell.connections) {
+                if (isOutPort(conn.first)) continue;
+                std::string sidNode = getSigId(conn.second);
+                std::string edgeColor = (reachable.count(conn.second) && inTrace) ? "blue" : "gray";
+                std::string edgeWidth = (reachable.count(conn.second) && inTrace) ? ", penwidth=2" : "";
+                ofs << "  " << sidNode << " -> " << cellId
+                    << " [color=" << edgeColor << edgeWidth << "];\n";
+            }
+            // 输出边
+            if (!out.empty()) {
+                std::string sidNode = getSigId(out);
+                std::string edgeColor = (reachable.count(out) && inTrace) ? "blue" : "gray";
+                std::string edgeWidth = (reachable.count(out) && inTrace) ? ", penwidth=2" : "";
+                ofs << "  " << cellId << " -> " << sidNode
+                    << " [color=" << edgeColor << edgeWidth << "];\n";
+            }
+        }
+
+        ofs << "}\n";
+        ofs.close();
+
+        std::cout << "Trace DOT 导出: " << outFile << "\n";
+
+        // 生成 PNG
+        std::string pngPath = "Output/Trace/Png/trace_" + targetSig + ".png";
+        std::ostringstream dotCmd;
+        dotCmd << "dot -Tpng \"" << outFile << "\" -o \"" << pngPath << "\"";
+        int checkResult = system("where dot >nul 2>&1");
+        if (checkResult == 0) {
+            if (system(dotCmd.str().c_str()) == 0)
+                std::cout << "Trace PNG 生成: " << pngPath << "\n";
+            else
+                std::cerr << "PNG 生成失败\n";
+        }
+    }
+};
+
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
@@ -845,6 +1010,7 @@ void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<HistoryCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowDotCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteAstCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<TraceCommand>());
 
     // 注册命令别名
     CommandRegistry::instance().registerAlias("optimize", "opt");

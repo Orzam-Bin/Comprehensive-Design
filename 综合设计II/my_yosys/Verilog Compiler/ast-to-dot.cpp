@@ -11,18 +11,18 @@ void AstToDot::exportToDot(const RTLIL::Design & design, const std::string & fil
     const std::string dotSub = "DOT";
     const std::string dotDir = outputRoot + "/" + dotSub;
 
-    // È·±£ output ¸ùÄ¿Â¼´æÔÚ
+    // ç¡®ä¿ output ç›®å½•å­˜åœ¨
     if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "µ¼³öÊ§°Ü: ÎŞ·¨´´½¨Êä³öÄ¿Â¼ " << outputRoot << std::endl;
+        std::cerr << "é”™è¯¯: æ— æ³•åˆ›å»ºç›®å½• " << outputRoot << std::endl;
         return;
     }
-    // È·±£ DOT ×ÓÄ¿Â¼´æÔÚ
+    // ç¡®ä¿ DOT ç›®å½•å­˜åœ¨
     if (_mkdir(dotDir.c_str()) != 0 && errno != EEXIST) {
-        std::cerr << "µ¼³öÊ§°Ü: ÎŞ·¨´´½¨ DOT ×ÓÄ¿Â¼ " << dotDir << std::endl;
+        std::cerr << "é”™è¯¯: æ— æ³•åˆ›å»º DOT ç›®å½• " << dotDir << std::endl;
         return;
     }
 
-    // ½ö±£ÁôÎÄ¼şÃû£¨È¥Â·¾¶¡¢È¥À©Õ¹Ãû£©
+    // ä»æ–‡ä»¶åæå–åŸºåï¼ˆå»è·¯å¾„å’Œæ‰©å±•åï¼‰
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
@@ -32,7 +32,7 @@ void AstToDot::exportToDot(const RTLIL::Design & design, const std::string & fil
     std::string outputPath = dotDir + "/" + baseName + ".dot";
     std::ofstream file(outputPath);
     if (!file.is_open()) {
-        std::cerr << "µ¼³öÊ§°Ü: ÎŞ·¨´´½¨ÎÄ¼ş " << outputPath << std::endl;
+        std::cerr << "é”™è¯¯: æ— æ³•åˆ›å»ºæ–‡ä»¶ " << outputPath << std::endl;
         return;
     }
 
@@ -71,7 +71,7 @@ void AstToDot::exportToDot(const RTLIL::Design & design, const std::string & fil
         file << "    color=black;\n";
         file << "    style=rounded;\n";
 
-        // Á½¸ö¶ÀÁ¢ map£ºĞÅºÅÃû -> ½Úµãid£¬³£Á¿Öµ -> const½Úµãid
+        // ä¿¡å·åæ˜ å°„ï¼šä¿¡å·å -> èŠ‚ç‚¹IDï¼Œå¸¸é‡å€¼ -> constèŠ‚ç‚¹ID
         std::unordered_map<std::string, std::string> sigNode;
         std::unordered_map<std::string, std::string> constNode;
 
@@ -149,5 +149,5 @@ void AstToDot::exportToDot(const RTLIL::Design & design, const std::string & fil
     file << "}\n";
     file.close();
 
-    std::cout << "-> ³É¹¦Éú³É .dot ÎÄ¼ş: " << outputPath << std::endl;
+    std::cout << "-> æˆåŠŸå¯¼å‡º .dot æ–‡ä»¶: " << outputPath << std::endl;
 }

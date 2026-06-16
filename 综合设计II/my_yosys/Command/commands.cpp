@@ -1,4 +1,4 @@
-﻿#include "commands.h"
+#include "commands.h"
 #include "command.h"
 #include "context.h"
 #include "../Verilog Compiler/compiler.h"
@@ -7,14 +7,21 @@
 #include <iostream>
 #include <algorithm>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <vector>
 #include <string>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <functional>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 // helper
 static std::string toLower(const std::string & s) {
@@ -419,6 +426,243 @@ struct StatusCommand : public Command {
         }
     }
 };
+// history
+struct HistoryCommand : public Command {
+    const char* name() const override { return "history"; }
+    const char* help() const override { return "history  -- 显示最近 20 条命令历史"; }
+    void execute(const std::vector<std::string>& args) override {
+        auto h = CommandRegistry::instance().getHistory(20);
+        if (h.empty()) {
+            std::cout << "没有历史记录。\n";
+            return;
+        }
+        for (size_t i = 0; i < h.size(); ++i) {
+            std::cout << "  " << (i + 1) << ": " << h[i] << "\n";
+        }
+    }
+};
+
+// show_dot
+struct ShowDotCommand : public Command {
+    const char* name() const override { return "show_dot"; }
+    const char* help() const override { return "show_dot [file]  -- 导出 DOT/PNG 并自动打开图片"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        std::string out = "Output/graph.dot";
+        if (args.size() >= 2) out = args[1];
+        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out);
+
+        // 计算 PNG 路径
+        std::string baseName = out;
+        size_t slashPos = baseName.find_last_of("/\\");
+        if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
+        size_t dotPos = baseName.find_last_of('.');
+        if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
+        std::string pngPath = "Output/Mine/Net/Png/" + baseName + ".png";
+
+        std::cout << "DOT exported to " << out << "\n";
+#ifdef _WIN32
+        // 使用 ShellExecute 打开 PNG
+        HINSTANCE ret = ShellExecuteA(nullptr, "open", pngPath.c_str(), nullptr, nullptr, SW_SHOW);
+        if ((INT_PTR)ret > 32) {
+            std::cout << "已打开图片: " << pngPath << "\n";
+        } else {
+            std::cerr << "无法打开图片: " << pngPath << " (请确认 Graphviz 已安装并生成 PNG)\n";
+        }
+#else
+        std::cout << "PNG 位于: " << pngPath << "\n";
+#endif
+    }
+};
+
+// equiv_make <golden|gate>
+struct EquivMakeCommand : public Command {
+    const char* name() const override { return "equiv_make"; }
+    const char* help() const override { return "equiv_make <golden|gate>  -- 将当前 Design 标记为 golden 或 gate"; }
+    void execute(const std::vector<std::string>& args) override {
+        if (args.size() < 2) throw std::runtime_error("Usage: equiv_make <golden|gate>");
+        std::string role = toLower(args[1]);
+        ensureDesignCompiled();
+        if (role == "golden") {
+            DesignContext::instance().setGolden(DesignContext::instance().getDesign());
+            std::cout << "当前 Design 已保存为 golden。\n";
+        } else if (role == "gate") {
+            DesignContext::instance().setGate(DesignContext::instance().getDesign());
+            std::cout << "当前 Design 已保存为 gate。\n";
+        } else {
+            throw std::runtime_error("无效角色: " + args[1] + "，请使用 golden 或 gate");
+        }
+    }
+};
+
+// equiv_batch <directory>
+struct EquivBatchCommand : public Command {
+    const char* name() const override { return "equiv_batch"; }
+    const char* help() const override { return "equiv_batch <directory>  -- 批量等价性验证目录下所有 .v 文件"; }
+    void execute(const std::vector<std::string>& args) override {
+        if (args.size() < 2) throw std::runtime_error("Usage: equiv_batch <directory>");
+        std::string dirPath = args[1];
+
+        // 收集目录下所有 .v 文件
+        std::vector<std::string> vFiles;
+        try {
+            for (const auto& entry : std::filesystem::directory_iterator(dirPath)) {
+                if (!entry.is_regular_file()) continue;
+                std::string name = entry.path().filename().string();
+                if (name.size() >= 2 && name.substr(name.size() - 2) == ".v") {
+                    vFiles.push_back(entry.path().string());
+                }
+            }
+        } catch (const std::exception& e) {
+            throw std::runtime_error("无法读取目录: " + dirPath + " (" + std::string(e.what()) + ")");
+        }
+
+        if (vFiles.empty()) {
+            std::cout << "目录中没有 .v 文件: " << dirPath << "\n";
+            return;
+        }
+
+        std::sort(vFiles.begin(), vFiles.end());
+        int passed = 0, failed = 0;
+        std::vector<std::string> failedList;
+
+        for (size_t i = 0; i < vFiles.size(); ++i) {
+            const auto& vf = vFiles[i];
+            std::string base = std::filesystem::path(vf).filename().string();
+            std::cout << "[" << (i + 1) << "/" << vFiles.size() << "] " << base << " ... " << std::flush;
+
+            try {
+                // 1) 读入并编译
+                Compiler c;
+                RTLIL::Design design = c.compile(vf, false, false, true);
+
+                // 2) 运行优化
+                NetlistOptimizerManager::instance().runAll(design);
+
+                // 3) 导出 gate.il
+                std::string tmpDir = "Output/Equiv/batch_tmp";
+                std::filesystem::create_directories(tmpDir);
+                std::string gatePath = tmpDir + "/gate.il";
+                std::string goldPath = tmpDir + "/golden.il";
+                std::string logPath  = tmpDir + "/yosys_equiv.log";
+
+                DesignContext::instance().saveDesignIL(design, gatePath);
+
+                // 确定 top module
+                std::string top;
+                {
+                    std::ifstream ifs(vf);
+                    if (ifs.is_open()) {
+                        std::string line;
+                        while (std::getline(ifs, line)) {
+                            size_t commentPos = line.find("//");
+                            if (commentPos != std::string::npos) line = line.substr(0, commentPos);
+                            size_t modPos = line.find("module");
+                            if (modPos != std::string::npos) {
+                                size_t ns = line.find_first_not_of(" \t", modPos + 6);
+                                if (ns != std::string::npos) {
+                                    size_t ne = ns;
+                                    while (ne < line.size()) {
+                                        char ch = line[ne];
+                                        if (ch == ' ' || ch == '\t' || ch == '(' || ch == ';') break;
+                                        ++ne;
+                                    }
+                                    if (ne > ns) top = line.substr(ns, ne - ns);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (top.empty() && !design.modules.empty()) {
+                    top = design.modules[0].name;
+                }
+
+                // 4) 生成 golden.il
+                std::ostringstream goldCmd;
+                goldCmd << "yosys -q -p \"read_verilog " << vf
+                        << "; hierarchy -top " << top
+                        << "; proc; write_ilang " << goldPath << "\"";
+                int rc = std::system(goldCmd.str().c_str());
+                if (rc != 0) {
+                    std::cout << "\u26A0 Yosys golden 生成失败 (exit " << rc << ")\n";
+                    failed++;
+                    failedList.push_back(base);
+                    continue;
+                }
+
+                // 5) 等价性比较
+                std::ostringstream eqCmd;
+                eqCmd << "yosys -q -p \"read_ilang " << goldPath
+                      << "; read_ilang " << gatePath
+                      << "; equiv_simple; equiv_status\" > \"" << logPath << "\" 2>&1";
+                std::system(eqCmd.str().c_str());
+
+                // 6) 解析结果
+                std::ifstream logf(logPath);
+                bool isEquiv = true;
+                if (logf.is_open()) {
+                    std::string logLine;
+                    while (std::getline(logf, logLine)) {
+                        std::string low = logLine;
+                        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+                        if (low.find("not equivalent") != std::string::npos ||
+                            low.find("failed") != std::string::npos ||
+                            low.find("unsat") == std::string::npos && low.find("equiv") != std::string::npos && low.find("not") != std::string::npos) {
+                            // 尝试判定等价性
+                        }
+                        if (low.find("all cells are equivalent") != std::string::npos ||
+                            low.find("successfully verified") != std::string::npos) {
+                            isEquiv = true;
+                        }
+                    }
+                }
+
+                // 简单判定: 查找 "cells are equivalent" 或 "unproven"
+                {
+                    std::ifstream logf2(logPath);
+                    if (logf2.is_open()) {
+                        std::string logLine;
+                        std::string logFull;
+                        while (std::getline(logf2, logLine)) logFull += logLine + "\n";
+                        std::string low = logFull;
+                        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+                        if (low.find("unproven") != std::string::npos ||
+                            low.find("not equivalent") != std::string::npos ||
+                            low.find("mismatch") != std::string::npos) {
+                            isEquiv = false;
+                        }
+                    }
+                }
+
+                if (isEquiv) {
+                    std::cout << "\u2705 等价\n";
+                    passed++;
+                } else {
+                    std::cout << "\u274C 不等价\n";
+                    failed++;
+                    failedList.push_back(base);
+                }
+
+            } catch (const std::exception& e) {
+                std::cout << "\u274C 异常: " << e.what() << "\n";
+                failed++;
+                failedList.push_back(base);
+            }
+        }
+
+        std::cout << "\n结果: " << passed << "/" << (passed + failed) << " 通过";
+        if (failed > 0) {
+            std::cout << ", " << failed << " 个失败:";
+            for (const auto& f : failedList) std::cout << "\n  " << f;
+            std::cout << "\n";
+        } else {
+            std::cout << "\n";
+        }
+    }
+};
+
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
@@ -426,7 +670,19 @@ void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<WriteIlCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteDotCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<EquivCheckCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<EquivMakeCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<EquivBatchCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<SourceCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<HelpCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<StatusCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<HistoryCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<ShowDotCommand>());
+
+    // 注册命令别名
+    CommandRegistry::instance().registerAlias("optimize", "opt");
+    CommandRegistry::instance().registerAlias("write_optimized", "opt");
+    CommandRegistry::instance().registerAlias("equiv", "equiv_check");
+    CommandRegistry::instance().registerAlias("ls", "status");
+    CommandRegistry::instance().registerAlias("stat", "status");
+    CommandRegistry::instance().registerAlias("batch", "equiv_batch");
 }

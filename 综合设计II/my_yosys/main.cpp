@@ -1,4 +1,4 @@
-﻿#include <iostream>
+#include <iostream>
 #include <string>
 #include <sstream>
 #include <filesystem>
@@ -17,6 +17,7 @@
 #include "Command/commands.h" // 新增：注册命令
 
 #ifdef _WIN32
+#include <windows.h>
 #include <conio.h>
 #else
 #include <termios.h>
@@ -146,23 +147,30 @@ void printHelp()
     std::cout << std::endl;
     std::cout << "支持的命令格式" << std::endl;
     std::cout << std::endl;
-    std::cout << "1. 单文件处理模式:" << std::endl;
+    std::cout << "1. 编译 & 查看:" << std::endl;
     std::cout << "   命令:" << std::endl;
-    std::cout << "     read_verilog <a.v>   : 读取并编译单个 Verilog 文件，需输入详细路径（支持 .v 或 .sv 扩展名）" << std::endl;
-    std::cout << "     show_rtlil           : 输出当前rtlil的结构" << std::endl;
+    std::cout << "     read_verilog <a.v>   : 读取并编译单个 Verilog 文件（支持 .v 或 .sv）" << std::endl;
+    std::cout << "     show_rtlil           : 输出当前 RTLIL 结构" << std::endl;
+    std::cout << "     status               : 列出当前 Design 的统计信息（Cell/Wire 数、层级深度）" << std::endl;
+    std::cout << "     history              : 显示最近 20 条命令历史" << std::endl;
+    std::cout << std::endl;
+    std::cout << "2. 优化 & 导出:" << std::endl;
     std::cout << "     opt                  : 运行所有优化算法" << std::endl;
     std::cout << "     opt -pass <name>     : 运行特定优化算法" << std::endl;
-    std::cout << "     opt -list            : 输出所有优化算法名称" << std::endl;
-    std::cout << "     write_il <name.il>   : 将目前rtlil输出为il文件，可指定输出路径与名字" << std::endl;
-    std::cout << "     write_dot <name.dot> : 将目前rtlil输出为dot文件，可指定输出路径与名字" << std::endl;
-	std::cout << "     equiv_check          : 将优化后的文件与 Yosys 生成的文件进行等价性比较" << std::endl;
-    std::cout << "     help                 : 输出帮助信息" << std::endl;
-    std::cout << "     status               : 列出当前 Design 的简要统计信息（Cell 数、Wire 数、层级深度）" << std::endl;
+    std::cout << "     opt -list            : 列出所有优化算法名称" << std::endl;
+    std::cout << "     write_il <name.il>   : 导出当前 RTLIL 为 .il 文件" << std::endl;
+    std::cout << "     write_dot <name.dot> : 导出 DOT 文件（并自动生成 PNG）" << std::endl;
+    std::cout << "     show_dot [name.dot]  : 同 write_dot，导出后自动打开 PNG 图片" << std::endl;
     std::cout << std::endl;
-    std::cout << "2. 批处理模式:" << std::endl;
-    std::cout << "   命令: " << std::endl;
-    std::cout << "     source <script.txt>  : 包含多条命令的脚本文件路径，每行一条命令" << std::endl;
-    std::cout << "                                支持注释（以 # 开头）和退出命令（exit 或 quit）" << std::endl;
+    std::cout << "3. 等价性验证:" << std::endl;
+    std::cout << "     equiv_make <g|gate>  : 将当前 Design 标记为 golden 或 gate" << std::endl;
+    std::cout << "     equiv_check          : 使用真实 Yosys 进行等价性比较（gate vs Yosys）" << std::endl;
+    std::cout << "     equiv_batch <dir>    : 批量等价性验证目录下所有 .v 文件" << std::endl;
+    std::cout << std::endl;
+    std::cout << "4. 批处理 & 别名:" << std::endl;
+    std::cout << "     source <script.txt>  : 执行脚本文件（每行一条命令，支持 # 注释）" << std::endl;
+    std::cout << "     别名: optimize -> opt, ls/stat -> status, equiv -> equiv_check" << std::endl;
+    std::cout << "     help [cmd]           : 显示帮助信息" << std::endl;
     std::cout << std::endl;
     std::cout << "========================================================================================================================" << std::endl;
 }
@@ -321,6 +329,10 @@ void runInteractiveShell()
 
 int main(int argc, char *argv[])
 {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
     if (argc == 1)
     {
         // 双击无参数时直接进入交互模式

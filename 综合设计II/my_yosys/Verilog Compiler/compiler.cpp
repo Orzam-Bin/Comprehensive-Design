@@ -1,4 +1,4 @@
-#include "compiler.h"
+﻿#include "compiler.h"
 #include <iostream>
 #include <cctype>
 #include "../Netlist Plotter/net.h"

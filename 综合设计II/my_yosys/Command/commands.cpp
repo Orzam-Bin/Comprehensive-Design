@@ -1155,6 +1155,46 @@ struct CriticalPathCommand : public Command {
     }
 };
 
+// opt_diff — 优化前后对比图 + 优化报告
+struct OptDiffCommand : public Command {
+    const char* name() const override { return "opt_diff"; }
+    const char* help() const override { return "opt_diff  -- 运行优化并生成前后对比图及优化报告"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        RTLIL::Design& design = DesignContext::instance().getDesign();
+        RTLIL::Design before = design;  // 快照
+
+        std::cout << "\n=== Optimization Report ===\n";
+        size_t totalBeforeCells = before.modules.empty() ? 0 : before.modules[0].cells.size();
+
+        auto& mgr = NetlistOptimizerManager::instance();
+        auto names = mgr.listOptimizerNames();
+        for (const auto& name : names) {
+            size_t beforeCells = design.modules.empty() ? 0 : design.modules[0].cells.size();
+            mgr.runByName(design, name);
+            size_t afterCells = design.modules.empty() ? 0 : design.modules[0].cells.size();
+            int removed = (int)beforeCells - (int)afterCells;
+            std::cout << "Pass: " << name << "\n";
+            if (removed > 0)
+                std::cout << "  - 移除了 " << removed << " 个 Cell\n";
+            else if (removed == 0)
+                std::cout << "  - 无变化\n";
+            std::cout << "  Design: " << beforeCells << " cells -> " << afterCells << " cells\n";
+        }
+
+        size_t totalAfterCells = design.modules.empty() ? 0 : design.modules[0].cells.size();
+        if (totalBeforeCells > 0) {
+            double reduction = 100.0 * (totalBeforeCells - totalAfterCells) / totalBeforeCells;
+            std::cout << "\nTotal: " << totalBeforeCells << " cells -> " << totalAfterCells
+                      << " cells (减少 " << reduction << "%)\n";
+        }
+        std::cout << "============================\n";
+
+        std::string outFile = "Output/Diff/opt_diff.dot";
+        NetPlotter::exportToDotDiff(before, design, outFile);
+    }
+};
+
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
@@ -1172,6 +1212,7 @@ void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<WriteAstCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<TraceCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<CriticalPathCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<OptDiffCommand>());
 
     // 注册命令别名
     CommandRegistry::instance().registerAlias("optimize", "opt");

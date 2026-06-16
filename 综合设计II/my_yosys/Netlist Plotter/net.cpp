@@ -1,6 +1,7 @@
 #include "net.h"
 #include <direct.h>
 #include <cerrno>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -513,5 +514,115 @@ void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &fil
     else
     {
         std::cerr << "警告: Graphviz 未安装或不在 PATH 中，跳过 PNG 生成。请检查 PATH 设置。" << std::endl;
+    }
+}
+
+// 优化前后对比图
+void NetPlotter::exportToDotDiff(const RTLIL::Design& before, const RTLIL::Design& after,
+    const std::string& filename)
+{
+    if (before.modules.empty() || after.modules.empty()) return;
+    const RTLIL::Module& modB = before.modules[0];
+    const RTLIL::Module& modA = after.modules[0];
+
+    // 收集信号
+    std::unordered_set<std::string> wiresB, wiresA;
+    for (const auto& w : modB.wires) wiresB.insert(w.name);
+    for (const auto& w : modA.wires) wiresA.insert(w.name);
+
+    std::unordered_set<std::string> cellsB, cellsA;
+    for (const auto& c : modB.cells) {
+        for (const auto& conn : c.connections)
+            if (conn.first == "Y" || conn.first == "Q" || conn.first == "lhs")
+                cellsB.insert(conn.second);
+    }
+    for (const auto& c : modA.cells) {
+        for (const auto& conn : c.connections)
+            if (conn.first == "Y" || conn.first == "Q" || conn.first == "lhs")
+                cellsA.insert(conn.second);
+    }
+
+    std::filesystem::create_directories(std::filesystem::path(filename).parent_path());
+
+    std::string baseName = filename;
+    size_t slashPos = baseName.find_last_of("/\\");
+    if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
+    size_t dotPos = baseName.find_last_of('.');
+    if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
+
+    std::string outputPath = "Output/Diff/" + baseName + ".dot";
+    _mkdir("Output/Diff");
+    _mkdir("Output/Diff/Png");
+
+    std::ofstream ofs(outputPath);
+    if (!ofs.is_open()) return;
+
+    auto esc = [](const std::string& s) -> std::string {
+        std::string r;
+        for (char c : s) { if (c == '"') r += "\\\""; else r += c; }
+        return r;
+    };
+
+    ofs << "digraph Diff {\nrankdir=LR;\n";
+    ofs << "  label=\"Optimization Diff\\n";
+    ofs << "Red dashed=Removed, Green bold=Added, Gray=Unchanged\";\n";
+    ofs << "  fontsize=10;\n";
+
+    // 信号节点
+    int nid = 0;
+    std::vector<std::string> allSigs;
+    for (auto& s : wiresB) allSigs.push_back(s);
+    for (auto& s : wiresA) { if (!wiresB.count(s)) allSigs.push_back(s); }
+    std::unordered_map<std::string, std::string> sigIds;
+
+    for (const auto& sig : allSigs) {
+        std::string id = "s" + std::to_string(nid++);
+        sigIds[sig] = id;
+        bool inB = wiresB.count(sig), inA = wiresA.count(sig);
+        std::string color, style;
+        if (!inB && inA) { color = "green"; style = "bold"; }
+        else if (inB && !inA) { color = "red"; style = "dashed"; }
+        else { color = "gray"; style = "solid"; }
+        ofs << "  " << id << " [shape=ellipse, label=\"" << esc(sig)
+            << "\", color=" << color << ", style=" << style << ", fontcolor=" << color << "];\n";
+    }
+
+    // Cell 节点 (用 after 的 cells 为主)
+    int cid = 0;
+    for (const auto& cell : modA.cells) {
+        std::string out;
+        for (const auto& conn : cell.connections)
+            if (conn.first == "Y" || conn.first == "lhs") { out = conn.second; break; }
+
+        std::string cellId = "c" + std::to_string(cid++);
+        bool isNew = !cellsB.count(out);
+        bool isDead = !cellsA.count(out);
+        std::string color = isNew ? "green" : "gray";
+        std::string style = isNew ? "bold" : "solid";
+        ofs << "  " << cellId << " [shape=box, label=\"" << esc(cell.type)
+            << "\", color=" << color << ", style=" << style << "];\n";
+
+        for (const auto& conn : cell.connections) {
+            if (conn.first == "Y" || conn.first == "lhs") continue;
+            auto it = sigIds.find(conn.second);
+            if (it != sigIds.end())
+                ofs << "  " << it->second << " -> " << cellId << " [color=" << color << "];\n";
+        }
+        auto itOut = sigIds.find(out);
+        if (!out.empty() && itOut != sigIds.end())
+            ofs << "  " << cellId << " -> " << itOut->second << " [color=" << color << "];\n";
+    }
+
+    ofs << "}\n";
+    ofs.close();
+
+    std::cout << "Diff DOT 导出: " << outputPath << "\n";
+
+    std::string pngPath = "Output/Diff/Png/" + baseName + ".png";
+    std::ostringstream dotCmd;
+    dotCmd << "dot -Tpng \"" << outputPath << "\" -o \"" << pngPath << "\"";
+    if (system("where dot >nul 2>&1") == 0) {
+        if (system(dotCmd.str().c_str()) == 0)
+            std::cout << "Diff PNG 生成: " << pngPath << "\n";
     }
 }

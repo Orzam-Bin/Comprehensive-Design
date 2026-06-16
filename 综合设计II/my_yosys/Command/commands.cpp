@@ -995,6 +995,166 @@ struct TraceCommand : public Command {
     }
 };
 
+// critical_path — 分析组合逻辑最长延迟路径
+struct CriticalPathCommand : public Command {
+    const char* name() const override { return "critical_path"; }
+    const char* help() const override { return "critical_path  -- 分析最长组合逻辑路径并生成高亮 DOT"; }
+    void execute(const std::vector<std::string>& args) override {
+        ensureDesignCompiled();
+        const RTLIL::Design& design = DesignContext::instance().getDesign();
+        if (design.modules.empty()) throw std::runtime_error("Design 中没有模块");
+        const RTLIL::Module& mod = design.modules[0];
+
+        auto isOutPort = [](const std::string& p) { return p == "Y" || p == "Q" || p == "lhs"; };
+        auto getOutput = [&](const RTLIL::Cell& c) -> std::string {
+            for (const auto& conn : c.connections)
+                if (isOutPort(conn.first)) return conn.second;
+            return "";
+        };
+
+        // 建图
+        std::unordered_map<std::string, size_t> driverOf;
+        for (size_t i = 0; i < mod.cells.size(); ++i) {
+            std::string out = getOutput(mod.cells[i]);
+            if (!out.empty()) driverOf[out] = i;
+        }
+
+        // DFS 计算每个信号的最长路径长度 + 前驱
+        std::unordered_map<std::string, int> depth;
+        std::unordered_map<std::string, std::string> prevSig;  // sig -> prev sig on longest path
+        std::unordered_map<std::string, std::string> prevCell;  // sig -> cell type on longest path
+
+        std::function<int(const std::string&)> dfs = [&](const std::string& sig) -> int {
+            auto it = depth.find(sig);
+            if (it != depth.end()) return it->second;
+            auto drvIt = driverOf.find(sig);
+            if (drvIt == driverOf.end()) {
+                depth[sig] = 0;
+                return 0;
+            }
+            int best = 0;
+            std::string bestPrev;
+            const RTLIL::Cell& cell = mod.cells[drvIt->second];
+            for (const auto& conn : cell.connections) {
+                if (isOutPort(conn.first)) continue;
+                int sub = dfs(conn.second);
+                if (sub + 1 > best) {
+                    best = sub + 1;
+                    bestPrev = conn.second;
+                }
+            }
+            depth[sig] = best;
+            prevSig[sig] = bestPrev;
+            prevCell[sig] = cell.type;
+            return best;
+        };
+
+        // 找最深的输出
+        std::string criticalEnd;
+        int maxDepth = -1;
+        for (const auto& cell : mod.cells) {
+            std::string out = getOutput(cell);
+            if (out.empty()) continue;
+            int d = dfs(out);
+            if (d > maxDepth) { maxDepth = d; criticalEnd = out; }
+        }
+
+        std::cout << "关键路径 (" << maxDepth << " 级):\n";
+
+        // 回溯路径
+        std::vector<std::string> pathSignals;
+        std::vector<std::string> pathCells;
+        std::string cur = criticalEnd;
+        while (!cur.empty()) {
+            pathSignals.push_back(cur);
+            auto it = prevCell.find(cur);
+            if (it != prevCell.end()) pathCells.push_back(it->second);
+            auto it2 = prevSig.find(cur);
+            if (it2 != prevSig.end()) cur = it2->second;
+            else break;
+        }
+        std::reverse(pathSignals.begin(), pathSignals.end());
+        std::reverse(pathCells.begin(), pathCells.end());
+
+        std::cout << "  ";
+        for (size_t i = 0; i < pathSignals.size(); ++i) {
+            std::cout << pathSignals[i];
+            if (i < pathCells.size()) std::cout << " -> " << pathCells[i] << " -> ";
+        }
+        std::cout << "\n路径总延迟: " << maxDepth << " 级门延迟\n";
+
+        // 收集路径上的信号
+        std::unordered_set<std::string> criticalSet(pathSignals.begin(), pathSignals.end());
+
+        // 生成 DOT
+        std::string outFile = "Output/Critical/critical_path.dot";
+        std::filesystem::create_directories("Output/Critical/Png");
+        std::ofstream ofs(outFile);
+        if (!ofs.is_open()) throw std::runtime_error("无法创建文件: " + outFile);
+
+        auto esc = [](const std::string& s) -> std::string {
+            std::string r;
+            for (char c : s) { if (c == '"') r += "\\\""; else r += c; }
+            return r;
+        };
+
+        ofs << "digraph CriticalPath {\nrankdir=LR;\n";
+
+        int sid = 0;
+        std::unordered_map<std::string, std::string> sigIds;
+        auto getSigId = [&](const std::string& sig) {
+            auto it = sigIds.find(sig);
+            if (it != sigIds.end()) return it->second;
+            std::string id = "s" + std::to_string(sid++);
+            sigIds[sig] = id;
+            bool isCritical = criticalSet.count(sig);
+            std::string color = isCritical ? "lightcoral" : "lightgray";
+            std::string font = isCritical ? ", fontcolor=red" : "";
+            ofs << "  " << id << " [shape=ellipse, label=\"" << esc(sig)
+                << "\", style=filled, fillcolor=" << color << font << "];\n";
+            return id;
+        };
+
+        int cid = 0;
+        for (size_t i = 0; i < mod.cells.size(); ++i) {
+            const auto& cell = mod.cells[i];
+            std::string out = getOutput(cell);
+            std::string cellId = "c" + std::to_string(cid++);
+            bool isCritical = criticalSet.count(out);
+            std::string color = isCritical ? "lightcoral" : "lightgray";
+            std::string pen = isCritical ? ", penwidth=2, color=red" : ", penwidth=0.5";
+            ofs << "  " << cellId << " [shape=box, label=\"" << esc(cell.type)
+                << "\", style=filled, fillcolor=" << color << pen << "];\n";
+
+            for (const auto& conn : cell.connections) {
+                if (isOutPort(conn.first)) continue;
+                std::string sn = getSigId(conn.second);
+                bool onPath = criticalSet.count(conn.second) && isCritical;
+                ofs << "  " << sn << " -> " << cellId
+                    << " [color=" << (onPath ? "red" : "gray")
+                    << ", penwidth=" << (onPath ? "2" : "0.5") << "];\n";
+            }
+            if (!out.empty()) {
+                std::string sn = getSigId(out);
+                bool onPath = criticalSet.count(out) && isCritical;
+                ofs << "  " << cellId << " -> " << sn
+                    << " [color=" << (onPath ? "red" : "gray")
+                    << ", penwidth=" << (onPath ? "2" : "0.5") << "];\n";
+            }
+        }
+        ofs << "}\n"; ofs.close();
+        std::cout << "DOT 导出: " << outFile << "\n";
+
+        std::string pngPath = "Output/Critical/Png/critical_path.png";
+        std::ostringstream dotCmd;
+        dotCmd << "dot -Tpng \"" << outFile << "\" -o \"" << pngPath << "\"";
+        if (system("where dot >nul 2>&1") == 0) {
+            if (system(dotCmd.str().c_str()) == 0)
+                std::cout << "PNG 生成: " << pngPath << "\n";
+        }
+    }
+};
+
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
@@ -1011,6 +1171,7 @@ void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ShowDotCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteAstCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<TraceCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<CriticalPathCommand>());
 
     // 注册命令别名
     CommandRegistry::instance().registerAlias("optimize", "opt");

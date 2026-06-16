@@ -100,7 +100,15 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
         for (const auto &cell : mod.cells)
         {
             // "assign" 在原版 Yosys 中的标准表示为 "$_BUF_" (Buffer)
-            std::string type = (cell.type == "assign") ? "$_BUF_" : ("$" + cell.type);
+            std::string type = cell.type;
+            if (type == "assign")
+            {
+                type = "$_BUF_";
+            }
+            else if (type.empty() || type.front() != '$')
+            {
+                type = "$" + type;
+            }
 
             file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
             // 新增：输出参数

@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <functional>
+#include <direct.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -677,6 +678,127 @@ struct EquivBatchCommand : public Command {
     }
 };
 
+// write_ast [file]
+struct WriteAstCommand : public Command {
+    const char* name() const override { return "write_ast"; }
+    const char* help() const override { return "write_ast [file]  -- 导出 AST 语法树 DOT 图"; }
+    void execute(const std::vector<std::string>& args) override {
+        if (!DesignContext::instance().hasSourceFile())
+            throw std::runtime_error("没有源文件，请先运行 read_verilog <file>");
+
+        std::string srcPath = DesignContext::instance().getSourceFile();
+        std::string out = "Output/Ast/ast.dot";
+        if (args.size() >= 2) out = args[1];
+
+        // 重新解析源文件获取 AST
+        Lexer lexer;
+        auto tokens = lexer.tokenize(srcPath);
+        Parser parser;
+        auto astRoot = parser.parse(tokens);
+
+        // 输出目录
+        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+
+        std::string baseName = out;
+        {
+            size_t slashPos = baseName.find_last_of("/\\");
+            if (slashPos != std::string::npos) baseName = baseName.substr(slashPos + 1);
+            size_t dotPos = baseName.find_last_of('.');
+            if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
+        }
+        std::string outputPath = std::filesystem::path(out).parent_path().string() + "/" + baseName + ".dot";
+
+        std::ofstream ofs(outputPath);
+        if (!ofs.is_open()) throw std::runtime_error("无法创建文件: " + outputPath);
+
+        ofs << "digraph AST {\n";
+        ofs << "  rankdir=LR;\n";
+        ofs << "  node [fontname=\"Helvetica\"];\n";
+
+        int nodeId = 0;
+        auto escapeLabel = [](const std::string& s) -> std::string {
+            std::string r;
+            for (char c : s) {
+                if (c == '"') r += "\\\"";
+                else if (c == '\\') r += "\\\\";
+                else r += c;
+            }
+            return r;
+        };
+
+        std::function<void(ASTNode*, int)> writeNode = [&](ASTNode* node, int parentId) {
+            if (!node) return;
+            int myId = ++nodeId;
+            std::string label, shape, color, style;
+
+            if (node->type == "module") {
+                shape = "box"; color = "lightblue";
+                label = "module " + node->value;
+            } else if (node->type == "assign") {
+                shape = "record"; color = "lightgreen";
+                label = "assign";
+            } else if (node->type == "op") {
+                shape = "diamond"; color = "yellow";
+                label = node->value;
+            } else if (node->type == "var") {
+                shape = "ellipse"; color = "white";
+                label = node->value;
+            } else if (node->type == "number") {
+                shape = "diamond"; color = "gray";
+                label = node->value;
+            } else if (node->type == "input" || node->type == "output") {
+                shape = "octagon"; color = "lavender";
+                label = node->type + " " + node->value;
+            } else if (node->type == "wire" || node->type == "reg") {
+                shape = "ellipse"; color = "lightyellow";
+                label = node->type + " " + node->value;
+            } else if (node->type == "bit_select") {
+                shape = "diamond"; color = "orange";
+                label = node->value + "[]";
+            } else if (node->type == "concat") {
+                shape = "record"; color = "plum";
+                label = "concat";
+            } else {
+                shape = "box"; color = "white";
+                label = node->type + " " + node->value;
+            }
+
+            ofs << "  n" << myId << " [shape=" << shape
+                << ", style=filled, fillcolor=" << color
+                << ", label=\"" << escapeLabel(label) << "\"];\n";
+
+            if (parentId > 0)
+                ofs << "  n" << parentId << " -> n" << myId << ";\n";
+
+            for (const auto& child : node->children)
+                writeNode(child.get(), myId);
+        };
+
+        writeNode(astRoot.get(), 0);
+        ofs << "}\n";
+        ofs.close();
+
+        std::cout << "AST DOT 导出成功: " << outputPath << "\n";
+
+        // 生成 PNG
+        std::string pngDir = "Output/Ast/Png";
+        _mkdir("Output/Ast/Png");
+        _mkdir("Output/Ast");
+        std::string pngPath = "Output/Ast/Png/" + baseName + ".png";
+        std::ostringstream dotCmd;
+        int checkResult = system("where dot >nul 2>&1");
+        if (checkResult == 0) {
+            dotCmd << "dot -Tpng \"" << outputPath << "\" -o \"" << pngPath << "\"";
+            if (system(dotCmd.str().c_str()) == 0)
+                std::cout << "PNG 生成成功: " << pngPath << "\n";
+            else
+                std::cerr << "PNG 生成失败\n";
+        } else {
+            std::cerr << "警告: Graphviz 未安装，跳过 PNG 生成\n";
+        }
+    }
+};
+
 void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
@@ -691,6 +813,7 @@ void registerBuiltinCommands() {
     CommandRegistry::instance().registerCommand(std::make_unique<StatusCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<HistoryCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowDotCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<WriteAstCommand>());
 
     // 注册命令别名
     CommandRegistry::instance().registerAlias("optimize", "opt");

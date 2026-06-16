@@ -111,17 +111,25 @@ struct WriteIlCommand : public Command {
     }
 };
 
-// write_dot [file]
+// write_dot [file] [-layout <lr|tb|neato|ortho>]
 struct WriteDotCommand : public Command {
     const char* name() const override { return "write_dot"; }
-    const char* help() const override { return "write_dot [file]  -- 导出 DOT"; }
+    const char* help() const override { return "write_dot [file] [-layout <lr|tb|neato|ortho>]  -- 导出 DOT"; }
     void execute(const std::vector<std::string>& args) override {
         ensureDesignCompiled();
         std::string out = "Output/graph.dot";
-        if (args.size() >= 2) out = args[1];
+        std::string layout = "lr";
+        // 解析参数
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "-layout" && i + 1 < args.size()) {
+                layout = args[++i];
+            } else if (args[i].size() >= 2 && args[i][0] != '-') {
+                out = args[i];
+            }
+        }
         std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out);
-        std::cout << "DOT exported to " << out << "\n";
+        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout);
+        std::cout << "DOT exported to " << out << " (layout: " << layout << ")\n";
     }
 };
 
@@ -442,16 +450,23 @@ struct HistoryCommand : public Command {
     }
 };
 
-// show_dot
+// show_dot [file] [-layout <lr|tb|neato|ortho>]
 struct ShowDotCommand : public Command {
     const char* name() const override { return "show_dot"; }
-    const char* help() const override { return "show_dot [file]  -- 导出 DOT/PNG 并自动打开图片"; }
+    const char* help() const override { return "show_dot [file] [-layout <lr|tb|neato|ortho>]  -- 导出 DOT/PNG 并自动打开图片"; }
     void execute(const std::vector<std::string>& args) override {
         ensureDesignCompiled();
         std::string out = "Output/graph.dot";
-        if (args.size() >= 2) out = args[1];
+        std::string layout = "lr";
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i] == "-layout" && i + 1 < args.size()) {
+                layout = args[++i];
+            } else if (args[i].size() >= 2 && args[i][0] != '-') {
+                out = args[i];
+            }
+        }
         std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out);
+        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout);
 
         // 计算 PNG 路径
         std::string baseName = out;
@@ -461,9 +476,8 @@ struct ShowDotCommand : public Command {
         if (dotPos != std::string::npos) baseName = baseName.substr(0, dotPos);
         std::string pngPath = "Output/Mine/Net/Png/" + baseName + ".png";
 
-        std::cout << "DOT exported to " << out << "\n";
+        std::cout << "DOT exported to " << out << " (layout: " << layout << ")\n";
 #ifdef _WIN32
-        // 使用 ShellExecute 打开 PNG
         HINSTANCE ret = ShellExecuteA(nullptr, "open", pngPath.c_str(), nullptr, nullptr, SW_SHOW);
         if ((INT_PTR)ret > 32) {
             std::cout << "已打开图片: " << pngPath << "\n";

@@ -1,4 +1,4 @@
-﻿#include "net.h"
+#include "net.h"
 #include <direct.h>
 #include <cerrno>
 #include <fstream>
@@ -115,7 +115,8 @@ namespace
 
 }
 
-void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &filename)
+void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &filename,
+    const std::string &layout)
 {
     const std::string outputRoot = "Output";
     const std::string mineSub = "Mine";
@@ -187,7 +188,17 @@ void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &fil
 
     file << "digraph \"" << graphName << "\" {\n";
     file << "label=\"" << graphName << "\";\n";
-    file << "rankdir=\"LR\";\n";
+    if (layout == "tb") {
+        file << "rankdir=\"TB\";\n";
+    } else if (layout == "neato") {
+        file << "layout=\"neato\";\n";
+        file << "splines=\"curved\";\n";
+    } else if (layout == "ortho") {
+        file << "rankdir=\"LR\";\n";
+        file << "splines=\"ortho\";\n";
+    } else {
+        file << "rankdir=\"LR\";\n";
+    }
     file << "remincross=true;\n";
 
     // 1) 收集 assign 别名：lhs <- rhs，用于折叠中间赋值节点

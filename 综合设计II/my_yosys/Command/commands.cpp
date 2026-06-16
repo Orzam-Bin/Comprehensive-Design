@@ -112,25 +112,56 @@ struct WriteIlCommand : public Command {
     }
 };
 
-// write_dot [file] [-layout <lr|tb|neato|ortho>]
+// write_dot [file] [-layout <lr|tb|neato|ortho>] [-stats]
 struct WriteDotCommand : public Command {
     const char* name() const override { return "write_dot"; }
-    const char* help() const override { return "write_dot [file] [-layout <lr|tb|neato|ortho>]  -- 导出 DOT"; }
+    const char* help() const override { return "write_dot [file] [-layout <lr|tb|neato|ortho>] [-stats]  -- 导出 DOT"; }
     void execute(const std::vector<std::string>& args) override {
         ensureDesignCompiled();
         std::string out = "Output/graph.dot";
         std::string layout = "lr";
-        // 解析参数
+        bool showStats = false;
         for (size_t i = 1; i < args.size(); ++i) {
             if (args[i] == "-layout" && i + 1 < args.size()) {
                 layout = args[++i];
+            } else if (args[i] == "-stats") {
+                showStats = true;
             } else if (args[i].size() >= 2 && args[i][0] != '-') {
                 out = args[i];
             }
         }
+
+        std::string statsLabel;
+        if (showStats) {
+            const RTLIL::Design& design = DesignContext::instance().getDesign();
+            std::ostringstream ss;
+            ss << "Module: " << (design.modules.empty() ? "N/A" : design.modules[0].name) << "\\n";
+            ss << "-------------------\\n";
+            size_t totalWires = 0, totalCells = 0;
+            std::unordered_map<std::string, size_t> cellTypeCount;
+            for (const auto& m : design.modules) {
+                totalWires += m.wires.size();
+                totalCells += m.cells.size();
+                for (const auto& c : m.cells) {
+                    std::string t = c.type;
+                    if (!t.empty() && (t[0] == '$' || t[0] == '\\')) t = t.substr(1);
+                    cellTypeCount[t]++;
+                }
+            }
+            ss << "Inputs: " << (design.modules.empty() ? 0 : design.modules[0].wires.size()) << "\\n";
+            ss << "Cells:  " << totalCells << "\\n";
+            ss << "Wires:  " << totalWires << "\\n";
+            if (!cellTypeCount.empty()) {
+                ss << "-------------------\\n";
+                for (const auto& [t, c] : cellTypeCount)
+                    ss << t << ": " << c << "\\n";
+            }
+            statsLabel = ss.str();
+        }
+
         std::filesystem::create_directories(std::filesystem::path(out).parent_path());
-        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout);
-        std::cout << "DOT exported to " << out << " (layout: " << layout << ")\n";
+        NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout, statsLabel);
+        std::cout << "DOT exported to " << out << " (layout: " << layout << (showStats ? ", +stats" : "") << ")\n";
     }
 };
 

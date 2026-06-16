@@ -116,7 +116,7 @@ namespace
 }
 
 void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &filename,
-    const std::string &layout)
+    const std::string &layout, const std::string &statsLabel)
 {
     const std::string outputRoot = "Output";
     const std::string mineSub = "Mine";
@@ -482,6 +482,11 @@ void NetPlotter::exportToDot(const RTLIL::Design &design, const std::string &fil
 
     emitConsumers(internalSignals);
     emitConsumers(inputOnlySignals);
+
+    // 统计面板
+    if (!statsLabel.empty()) {
+        file << "  stats [shape=plaintext, fontname=\"Courier New\", label=\"" << escapeLabel(statsLabel) << "\"];\n";
+    }
 
     file << "}\n";
     file.close();

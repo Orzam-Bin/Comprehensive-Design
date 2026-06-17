@@ -96,3 +96,17 @@ std::vector<const Command*> CommandRegistry::listAll() const {
     for (const auto& p : commands_) out.push_back(p.second.get());
     return out;
 }
+
+const Command* CommandRegistry::findCommand(const std::string& name) const {
+    std::string key = name;
+    std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+
+    // 先查别名
+    auto aliasIt = aliases_.find(key);
+    if (aliasIt != aliases_.end()) {
+        key = aliasIt->second;
+    }
+
+    auto it = commands_.find(key);
+    return (it != commands_.end()) ? it->second.get() : nullptr;
+}

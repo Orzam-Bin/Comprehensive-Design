@@ -24,78 +24,258 @@
 #include <unistd.h>
 #endif
 
-static std::string trimLeft(const std::string &s) {
+static std::string trimLeft(const std::string &s)
+{
     size_t f = s.find_first_not_of(" \t");
-    return (f==std::string::npos) ? std::string() : s.substr(f);
+    return (f == std::string::npos) ? std::string() : s.substr(f);
 }
 
-static std::string toLowerStr(const std::string &s) {
+static std::string toLowerStr(const std::string &s)
+{
     std::string r = s;
-    std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c){ return std::tolower(c); });
+    std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c)
+                   { return std::tolower(c); });
     return r;
 }
 
 // 从已注册命令中返回名字列表（小写）
-static std::vector<std::string> getRegisteredCommandNames() {
+static std::vector<std::string> getRegisteredCommandNames()
+{
     std::vector<std::string> out;
     auto cmds = CommandRegistry::instance().listAll();
     out.reserve(cmds.size());
-    for (auto c : cmds) out.push_back(std::string(c->name()));
+    for (auto c : cmds)
+        out.push_back(std::string(c->name()));
     return out;
 }
 
 // 在交互提示下逐字符读取一行，支持 Tab 补全（仅命令名）
-static std::string readLineWithTabCompletion(const std::string &prompt) {
+static std::string readLineWithTabCompletion(const std::string &prompt)
+{
 #ifdef _WIN32
     std::string buffer;
     std::cout << prompt << std::flush;
-    while (true) {
+    while (true)
+    {
         int ch = _getch();
-        if (ch == 0 || ch == 224) {
+        if (ch == 0 || ch == 224)
+        {
             // 扩展键（箭头等），忽略后续码
             int ch2 = _getch();
             (void)ch2;
             continue;
         }
-        if (ch == 9) { // Tab
-            // 寻找当前 token（命令名）——从行首到第一个空白
-            size_t pos = buffer.find_first_of(" \t");
-            std::string prefix = (pos==std::string::npos) ? buffer : buffer.substr(0,pos);
-            std::string lowpre = toLowerStr(prefix);
-            auto names = getRegisteredCommandNames();
-            std::vector<std::string> matches;
-            for (auto &n : names) {
-                if (toLowerStr(n).find(lowpre) == 0) matches.push_back(n);
-            }
-            if (matches.empty()) {
-                // 无匹配，响铃
-                std::cout << '\a' << std::flush;
-            } else if (matches.size() == 1) {
-                // 唯一匹配，补全到缓冲并回显补全剩余部分
-                std::string completion = matches[0];
-                if (completion.size() > prefix.size()) {
-                    std::string suffix = completion.substr(prefix.size());
-                    buffer += suffix;
-                    std::cout << suffix << std::flush;
+        if (ch == 9)
+        { // Tab
+            // Tab 循环补全状态（static 保证跨 Tab 键保持）
+            static std::vector<std::string> cycleMatches;
+            static size_t cycleIndex = 0;
+            static std::string cyclePrefix;  // 本轮补全开始时的原始前缀
+            static bool cycleIsArg = false;  // true=参数补全, false=命令名补全
+            static std::string cycleCmdName; // 参数补全时对应的命令名
+
+            // 寻找第一个空白：无空白→命令名补全，有空白→参数补全
+            size_t firstSpace = buffer.find_first_of(" \t");
+            bool isArgMode = (firstSpace != std::string::npos);
+
+            if (isArgMode)
+            {
+                // ===== 参数补全模式 =====
+                // 拆出命令名与后续文本
+                std::string cmdName = buffer.substr(0, firstSpace);
+                // 简易分词：跳过连续空白，切出所有 token（最后一个 token 可能为部分输入）
+                std::vector<std::string> tokens;
+                {
+                    size_t i = 0;
+                    while (i < buffer.size())
+                    {
+                        while (i < buffer.size() && (buffer[i] == ' ' || buffer[i] == '\t'))
+                            ++i;
+                        if (i >= buffer.size())
+                            break;
+                        size_t start = i;
+                        // 支持双引号参数
+                        if (buffer[i] == '"')
+                        {
+                            ++i;
+                            start = i;
+                            while (i < buffer.size() && buffer[i] != '"')
+                                ++i;
+                            tokens.push_back(buffer.substr(start, i - start));
+                            if (i < buffer.size())
+                                ++i; // 跳过闭合引号
+                        }
+                        else
+                        {
+                            while (i < buffer.size() && buffer[i] != ' ' && buffer[i] != '\t')
+                                ++i;
+                            tokens.push_back(buffer.substr(start, i - start));
+                        }
+                    }
                 }
-            } else {
-                // 多个候选：换行列出，然后重画提示与当前缓冲
-                std::cout << std::endl;
-                for (auto &m : matches) std::cout << "  " << m << std::endl;
-                std::cout << prompt << buffer << std::flush;
+
+                // 查找命令
+                const Command *cmd = CommandRegistry::instance().findCommand(cmdName);
+                if (!cmd)
+                {
+                    std::cout << '\a' << std::flush;
+                    cyclePrefix.clear();
+                    cycleIsArg = false;
+                    continue;
+                }
+
+                // 获取该命令的补全候选项
+                auto completions = cmd->getCompletions(tokens);
+                if (completions.empty())
+                {
+                    std::cout << '\a' << std::flush;
+                    cyclePrefix.clear();
+                    cycleIsArg = false;
+                    continue;
+                }
+
+                // 确定当前正在补全的最后一个 token 及其在 buffer 中的起始位置
+                std::string lastToken = tokens.empty() ? "" : tokens.back();
+                size_t lastTokenStart = buffer.size();
+                if (!tokens.empty())
+                {
+                    // 从后往前找到最后一个 token 的起始位置
+                    size_t pos2 = buffer.size();
+                    // 跳过尾部空白（如果有的话；但一般 Tab 时尾部无空白，因为空白代表新 token 开始）
+                    while (pos2 > 0 && (buffer[pos2 - 1] == ' ' || buffer[pos2 - 1] == '\t'))
+                        --pos2;
+                    // 回退到 token 开头
+                    while (pos2 > 0 && buffer[pos2 - 1] != ' ' && buffer[pos2 - 1] != '\t')
+                        --pos2;
+                    lastTokenStart = pos2;
+                }
+
+                // 检查是否在继续上一轮参数循环
+                bool continuing = cycleIsArg &&
+                                  (cycleCmdName == toLowerStr(cmdName)) &&
+                                  !cyclePrefix.empty() &&
+                                  (toLowerStr(cyclePrefix) == toLowerStr(lastToken) ||
+                                   std::any_of(cycleMatches.begin(), cycleMatches.end(),
+                                               [&](const std::string &m)
+                                               { return toLowerStr(m) == toLowerStr(lastToken); }));
+
+                if (!continuing || (cycleMatches.size() <= 1 && completions != cycleMatches))
+                {
+                    // 新的一轮参数补全（仅在用户改输入、或上一轮是唯一匹配且补全后下钻时重置）
+                    cyclePrefix = lastToken;
+                    cycleIndex = 0;
+                    cycleMatches = completions;
+                    cycleIsArg = true;
+                    cycleCmdName = toLowerStr(cmdName);
+                }
+
+                if (cycleMatches.size() == 1)
+                {
+                    // 唯一匹配：直接替换最后一个 token
+                    std::string completion = cycleMatches[0];
+                    if (completion.size() > cyclePrefix.size())
+                        buffer.replace(lastTokenStart, std::string::npos, completion);
+                    else
+                        buffer = buffer; // 不变
+                    cyclePrefix.clear();
+                    cycleMatches.clear();
+                    cycleIndex = 0;
+                    cycleIsArg = false;
+                    // 重画整行
+                    std::cout << "\r" << prompt << buffer
+                              << "                              "
+                              << "\r" << prompt << buffer << std::flush;
+                }
+                else
+                {
+                    // 多个候选：循环切换
+                    std::string completion = cycleMatches[cycleIndex];
+                    cycleIndex = (cycleIndex + 1) % cycleMatches.size();
+                    buffer.replace(lastTokenStart, std::string::npos, completion);
+                    // 重画整行
+                    std::cout << "\r" << prompt << buffer
+                              << "                              "
+                              << "\r" << prompt << buffer << std::flush;
+                }
+                continue;
             }
-            continue;
+            else
+            {
+                // ===== 命令名补全模式（原有逻辑） =====
+                cycleIsArg = false;
+                cycleCmdName.clear();
+
+                // 寻找当前 token（命令名）
+                std::string prefix = buffer;
+                std::string lowpre = toLowerStr(prefix);
+
+                // 判断是否在继续上一轮 Tab 循环
+                bool continuing = !cyclePrefix.empty() &&
+                                  (toLowerStr(cyclePrefix) == lowpre ||
+                                   std::any_of(cycleMatches.begin(), cycleMatches.end(),
+                                               [&](const std::string &m)
+                                               { return toLowerStr(m) == lowpre; }));
+
+                if (!continuing)
+                {
+                    // 新的一轮补全
+                    cyclePrefix = prefix;
+                    cycleIndex = 0;
+                    auto names = getRegisteredCommandNames();
+                    cycleMatches.clear();
+                    for (auto &n : names)
+                    {
+                        if (toLowerStr(n).find(lowpre) == 0)
+                            cycleMatches.push_back(n);
+                    }
+                }
+
+                if (cycleMatches.empty())
+                {
+                    std::cout << '\a' << std::flush;
+                    cyclePrefix.clear();
+                }
+                else if (cycleMatches.size() == 1)
+                {
+                    std::string completion = cycleMatches[0];
+                    if (completion.size() > prefix.size())
+                    {
+                        std::string suffix = completion.substr(prefix.size());
+                        buffer += suffix;
+                        std::cout << suffix << std::flush;
+                    }
+                    cyclePrefix.clear();
+                    cycleMatches.clear();
+                    cycleIndex = 0;
+                }
+                else
+                {
+                    // 多个候选：循环切换
+                    std::string completion = cycleMatches[cycleIndex];
+                    cycleIndex = (cycleIndex + 1) % cycleMatches.size();
+                    buffer = completion;
+                    std::cout << "\r" << prompt << buffer
+                              << "                              "
+                              << "\r" << prompt << buffer << std::flush;
+                }
+                continue;
+            }
         }
-        if (ch == 13) { // Enter
+        if (ch == 13)
+        { // Enter
             std::cout << std::endl;
             return buffer;
         }
-        if (ch == 8) { // Backspace
-            if (!buffer.empty()) {
+        if (ch == 8)
+        { // Backspace
+            if (!buffer.empty())
+            {
                 buffer.pop_back();
                 // 处理退格显示：退一格，覆盖，退回
                 std::cout << "\b \b" << std::flush;
-            } else {
+            }
+            else
+            {
                 // 空时响铃
                 std::cout << '\a' << std::flush;
             }
@@ -110,26 +290,38 @@ static std::string readLineWithTabCompletion(const std::string &prompt) {
     // 若需要完整 POSIX 按键处理，可用 termios/poll 实现；这里为简洁降级实现。
     std::string line;
     std::cout << prompt;
-    if (!std::getline(std::cin, line)) return std::string();
+    if (!std::getline(std::cin, line))
+        return std::string();
     // 如果行包含 Tab 字符（用户可能输入 \t），在回车后列出候选并返回原行
-    if (line.find('\t') != std::string::npos) {
+    if (line.find('\t') != std::string::npos)
+    {
         // 以首 token 作为前缀
         size_t pos = line.find_first_of(" \t");
-        std::string prefix = (pos==std::string::npos) ? line : line.substr(0,pos);
+        std::string prefix = (pos == std::string::npos) ? line : line.substr(0, pos);
         std::string lowpre = toLowerStr(prefix);
         auto names = getRegisteredCommandNames();
         std::vector<std::string> matches;
-        for (auto &n : names) {
-            if (toLowerStr(n).find(lowpre) == 0) matches.push_back(n);
+        for (auto &n : names)
+        {
+            if (toLowerStr(n).find(lowpre) == 0)
+                matches.push_back(n);
         }
-        if (matches.size() == 1) {
+        if (matches.size() == 1)
+        {
             // 用唯一匹配替换首 token
-            if (pos==std::string::npos) line = matches[0];
-            else line = matches[0] + line.substr(pos);
-        } else if (!matches.empty()) {
+            if (pos == std::string::npos)
+                line = matches[0];
+            else
+                line = matches[0] + line.substr(pos);
+        }
+        else if (!matches.empty())
+        {
             std::cout << std::endl;
-            for (auto &m : matches) std::cout << "  " << m << std::endl;
-        } else {
+            for (auto &m : matches)
+                std::cout << "  " << m << std::endl;
+        }
+        else
+        {
             std::cout << '\a' << std::endl;
         }
     }
@@ -295,14 +487,19 @@ void runInteractiveShell()
     while (true)
     {
         std::string userInputLine = readLineWithTabCompletion("my_yosys> ");
-        if (userInputLine.empty()) continue;
+        if (userInputLine.empty())
+            continue;
         // trim leading
         std::string checkStr = trimLeft(userInputLine);
-        if (checkStr.rfind("exit", 0) == 0 || checkStr.rfind("quit", 0) == 0) break;
+        if (checkStr.rfind("exit", 0) == 0 || checkStr.rfind("quit", 0) == 0)
+            break;
 
-        try {
+        try
+        {
             CommandRegistry::instance().executeLine(userInputLine);
-        } catch (const std::exception &e) {
+        }
+        catch (const std::exception &e)
+        {
             std::cerr << "Command error: " << e.what() << std::endl;
         }
     }

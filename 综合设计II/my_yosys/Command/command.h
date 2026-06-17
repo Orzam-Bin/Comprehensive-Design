@@ -12,6 +12,9 @@ public:
     virtual const char* help() const = 0;
     // args[0] 为命令本身，后续为参数
     virtual void execute(const std::vector<std::string>& args) = 0;
+    // 获取 Tab 补全候选项。args 为当前已解析的全部 token（最后一个可能是部分输入）
+    // 返回以最后一个 token 为前缀匹配的补全列表；默认无补全
+    virtual std::vector<std::string> getCompletions(const std::vector<std::string>& args) const { return {}; }
 };
 
 class CommandRegistry {
@@ -25,6 +28,8 @@ public:
     void executeLine(const std::string& line);
 
     std::vector<const Command*> listAll() const;
+    // 按名称（含别名解析）查找命令，未找到返回 nullptr
+    const Command* findCommand(const std::string& name) const;
 
     // 历史记录
     void addHistory(const std::string& line);

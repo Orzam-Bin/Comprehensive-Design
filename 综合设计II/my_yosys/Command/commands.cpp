@@ -50,6 +50,62 @@ static void ensureDesignCompiled()
     DesignContext::instance().setDesign(d);
 }
 
+// Tab 补全：文件/目录路径
+static std::vector<std::string> getPathCompletions(const std::string &prefix, bool dirsOnly = false)
+{
+    namespace fs = std::filesystem;
+    std::vector<std::string> result;
+    std::error_code ec;
+
+    std::string searchDir = ".";
+    std::string partial = prefix;
+
+    // 提取目录部分
+    size_t slash = prefix.find_last_of("/\\");
+    if (slash != std::string::npos)
+    {
+        searchDir = prefix.substr(0, slash);
+        partial = prefix.substr(slash + 1);
+    }
+
+    for (auto &entry : fs::directory_iterator(searchDir, ec))
+    {
+        if (ec)
+            break;
+        std::string name = entry.path().filename().string();
+        if (dirsOnly && !fs::is_directory(entry.path(), ec))
+            continue;
+        if (ec)
+        {
+            ec.clear();
+            continue;
+        }
+        // 大小写不敏感前缀匹配
+        if (name.size() >= partial.size())
+        {
+            bool match = true;
+            for (size_t i = 0; i < partial.size(); i++)
+            {
+                if (::tolower((unsigned char)name[i]) != ::tolower((unsigned char)partial[i]))
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match)
+            {
+                std::string full = (searchDir == ".") ? name : (searchDir + "/" + name);
+                if (fs::is_directory(entry.path(), ec))
+                    full += "/";
+                if (ec)
+                    ec.clear();
+                result.push_back(full);
+            }
+        }
+    }
+    return result;
+}
+
 // read_verilog <file> : 立即编译并存储 RTLIL（不打印结构）
 struct ReadVerilogCommand : public Command
 {
@@ -76,6 +132,13 @@ struct ReadVerilogCommand : public Command
 
         std::cout << "读取成功: 源文件已解析并生成 RTLIL（已保存于上下文）\n";
         std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], false);
+        return {};
     }
 };
 
@@ -126,6 +189,13 @@ struct WriteIlCommand : public Command
         // 仅导出当前已存的 RTLIL，不再自动运行优化器
         DesignContext::instance().saveDesignIL(DesignContext::instance().getDesign(), out);
         std::cout << ".il exported to " << out << "\n";
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], false);
+        return {};
     }
 };
 
@@ -193,6 +263,39 @@ struct WriteDotCommand : public Command
         NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout, statsLabel);
         std::cout << "DOT exported to " << out << " (layout: " << layout << (showStats ? ", +stats" : "") << ")\n";
     }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+        {
+            std::string p = toLower(args[1]);
+            std::vector<std::string> result;
+            if (p.empty() || p[0] == '-')
+            {
+                std::vector<std::string> opts = {"-layout", "-stats"};
+                for (auto &o : opts)
+                    if (toLower(o).find(p) == 0)
+                        result.push_back(o);
+            }
+            auto files = getPathCompletions(args[1], false);
+            result.insert(result.end(), files.begin(), files.end());
+            return result;
+        }
+        if (args.size() == 3)
+        {
+            if (toLower(args[1]) == "-layout")
+            {
+                std::string p = toLower(args[2]);
+                std::vector<std::string> layouts = {"lr", "tb", "neato", "ortho"};
+                std::vector<std::string> result;
+                for (auto &l : layouts)
+                    if (toLower(l).find(p) == 0)
+                        result.push_back(l);
+                return result;
+            }
+        }
+        return {};
+    }
 };
 
 // opt
@@ -240,6 +343,38 @@ struct OptCommand : public Command
         RTLIL::Design &d = DesignContext::instance().getDesign();
         NetlistOptimizerManager::instance().runAll(d);
         std::cout << "All optimization passes applied\n";
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        // args[0] == "opt", args[1..] 为后续已输入 token
+        if (args.size() == 2)
+        {
+            // 补全第一个参数: -list, -pass
+            std::string partial = toLower(args[1]);
+            std::vector<std::string> opts = {"-list", "-pass"};
+            std::vector<std::string> result;
+            for (const auto &o : opts)
+                if (toLower(o).find(partial) == 0)
+                    result.push_back(o);
+            return result;
+        }
+        if (args.size() == 3)
+        {
+            std::string prev = toLower(args[1]);
+            if (prev == "-pass" || prev == "--pass")
+            {
+                // 补全 -pass 的参数: 优化器名称列表
+                std::string partial = toLower(args[2]);
+                auto names = NetlistOptimizerManager::instance().listOptimizerNames();
+                std::vector<std::string> result;
+                for (const auto &n : names)
+                    if (toLower(n).find(partial) == 0)
+                        result.push_back(n);
+                return result;
+            }
+        }
+        return {};
     }
 };
 
@@ -433,6 +568,13 @@ struct SourceCommand : public Command
         // 关闭 batch 模式
         DesignContext::instance().setBatchMode(false);
     }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], false);
+        return {};
+    }
 };
 
 // help
@@ -492,6 +634,24 @@ struct HelpCommand : public Command
         std::cout << "\n";
         std::cout << "  别名: optimize->opt  |  equiv->equiv_check  |  ls/stat->status  |  batch->equiv_batch\n";
         std::cout << "\n  输入 help <cmd> 查看单个命令的详细用法。\n\n";
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+        {
+            std::string p = toLower(args[1]);
+            auto cmds = CommandRegistry::instance().listAll();
+            std::vector<std::string> result;
+            for (auto c : cmds)
+            {
+                std::string n = c->name();
+                if (toLower(n).find(p) == 0)
+                    result.push_back(n);
+            }
+            return result;
+        }
+        return {};
     }
 };
 
@@ -663,6 +823,37 @@ struct ShowDotCommand : public Command
         std::cout << "PNG 位于: " << pngPath << "\n";
 #endif
     }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+        {
+            std::string p = toLower(args[1]);
+            std::vector<std::string> result;
+            if (p.empty() || p[0] == '-')
+            {
+                if (toLower("-layout").find(p) == 0)
+                    result.push_back("-layout");
+            }
+            auto files = getPathCompletions(args[1], false);
+            result.insert(result.end(), files.begin(), files.end());
+            return result;
+        }
+        if (args.size() == 3)
+        {
+            if (toLower(args[1]) == "-layout")
+            {
+                std::string p = toLower(args[2]);
+                std::vector<std::string> layouts = {"lr", "tb", "neato", "ortho"};
+                std::vector<std::string> result;
+                for (auto &l : layouts)
+                    if (toLower(l).find(p) == 0)
+                        result.push_back(l);
+                return result;
+            }
+        }
+        return {};
+    }
 };
 
 // equiv_make <golden|gate>
@@ -690,6 +881,21 @@ struct EquivMakeCommand : public Command
         {
             throw std::runtime_error("无效角色: " + args[1] + "，请使用 golden 或 gate");
         }
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+        {
+            std::string p = toLower(args[1]);
+            std::vector<std::string> roles = {"golden", "gate"};
+            std::vector<std::string> result;
+            for (auto &r : roles)
+                if (toLower(r).find(p) == 0)
+                    result.push_back(r);
+            return result;
+        }
+        return {};
     }
 };
 
@@ -895,6 +1101,13 @@ struct EquivBatchCommand : public Command
             std::cout << "\n";
         }
     }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], true);
+        return {};
+    }
 };
 
 // write_ast [file]
@@ -1060,6 +1273,13 @@ struct WriteAstCommand : public Command
         {
             std::cerr << "警告: Graphviz 未安装，跳过 PNG 生成\n";
         }
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], false);
+        return {};
     }
 };
 
@@ -1263,6 +1483,21 @@ struct TraceCommand : public Command
             else
                 std::cerr << "PNG 生成失败\n";
         }
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+        {
+            std::string p = toLower(args[1]);
+            std::vector<std::string> dirs = {"from", "to"};
+            std::vector<std::string> result;
+            for (auto &d : dirs)
+                if (toLower(d).find(p) == 0)
+                    result.push_back(d);
+            return result;
+        }
+        return {};
     }
 };
 

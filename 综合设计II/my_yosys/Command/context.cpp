@@ -90,6 +90,15 @@ void DesignContext::saveDesignIL(const RTLIL::Design& d, const std::string& path
         if (isConstant(sig)) {
             if (sig == "0") return "1'0";
             if (sig == "1") return "1'1";
+            // ILang 格式不需要基数符，二进制 N'bXXX → N'XXX
+            size_t q = sig.find('\'');
+            if (q != std::string::npos && q + 2 < sig.size()) {
+                std::string prefix = sig.substr(0, q);
+                char base = static_cast<char>(std::tolower(static_cast<unsigned char>(sig[q + 1])));
+                std::string val = sig.substr(q + 2);
+                if (base == 'b')
+                    return prefix + "'" + val;
+            }
             return sig;
         }
         return "\\" + sig;
@@ -101,23 +110,27 @@ void DesignContext::saveDesignIL(const RTLIL::Design& d, const std::string& path
         for (const auto &w : m.wires) {
             // 跳过常量信号（它们不应作为 wire 声明）
             if (isConstant(w.name)) continue;
-            ofs << "  wire width 1 \\" << w.name << "\n";
+            ofs << "  wire width " << w.width << " \\" << w.name << "\n";
         }
         int cellIdx = 0;
         for (const auto &c : m.cells) {
+            // assign 转换为直接 connect 语句
+            if (c.type == "assign") {
+                auto itL = c.connections.find("lhs");
+                auto itR = c.connections.find("rhs");
+                if (itL != c.connections.end() && itR != c.connections.end())
+                    ofs << "  connect " << fmtSig(itL->second) << " " << fmtSig(itR->second) << "\n";
+                continue;
+            }
             std::string type = c.type;
-            // 规范化类型名
-            if (type == "assign") type = "$_BUF_";
-            else if (!type.empty() && type[0] != '$' && type[0] != '\\')
+            if (!type.empty() && type[0] != '$' && type[0] != '\\')
                 type = "$" + type;
             ofs << "  cell " << type << " $cell_" << cellIdx++ << "\n";
             for (const auto &p : c.parameters)
                 ofs << "    parameter " << p.first << " " << p.second << "\n";
             for (const auto &conn : c.connections) {
                 std::string port = conn.first;
-                if (port == "lhs") port = "\\Y";
-                else if (port == "rhs") port = "\\A";
-                else if (!port.empty() && port[0] != '\\') port = "\\" + port;
+                if (!port.empty() && port[0] != '\\') port = "\\" + port;
                 ofs << "    connect " << port << " " << fmtSig(conn.second) << "\n";
             }
             ofs << "  end\n";

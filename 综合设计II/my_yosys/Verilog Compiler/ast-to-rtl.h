@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "../Common/common.h"
 #include <unordered_set>
+#include <unordered_map>
 #include <string>
 #include <sstream>
 #include <fstream>
@@ -16,9 +17,12 @@ public:
 private:
     int tempCounter = 0;
     std::unordered_set<std::string> wireSet;
+    std::unordered_map<std::string, int> wireWidthMap;  // 信号名 → 位宽
 
     std::string genTemp();
-    void addWire(RTLIL::Module& module, const std::string& name);
+    void addWire(RTLIL::Module& module, const std::string& name, int width = 1);
+    int getSigWidth(const std::string& sig) const;
+    int parseConstWidth(const std::string& s) const;
     std::string buildExpr(ASTNode* node, RTLIL::Module& module);
     void processModule(ASTNode* moduleNode, RTLIL::Design& design);
     void collectVars(ASTNode* node, RTLIL::Module& module);

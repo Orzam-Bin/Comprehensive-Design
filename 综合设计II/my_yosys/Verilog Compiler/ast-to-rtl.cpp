@@ -1,7 +1,12 @@
-﻿#include "ast-to-rtl.h"
+#include "ast-to-rtl.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cctype>
+#include <string>
+#include <stdexcept>
+
+// 前向声明
+static bool isVerilogConstant(const std::string &s);
 
 RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
 {
@@ -9,14 +14,12 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
     if (!root)
         return design;
 
-    // 处理多个模块：如果根节点是 module，直接处理；否则遍历子节点
     if (root->type == "module")
     {
         processModule(root.get(), design);
     }
     else
     {
-        // 假设所有子节点都是模块声明或赋值（隐式模块）
         bool hasModule = false;
         for (const auto &child : root->children)
         {
@@ -26,7 +29,6 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
                 hasModule = true;
             }
         }
-        // 如果没有模块节点，则将整个 AST 视为一个匿名模块
         if (!hasModule)
         {
             RTLIL::Module module;
@@ -45,26 +47,22 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
     const std::string ilSub = "IL";
     const std::string ilDir = outputRoot + "/" + mineSub + "/" + ilSub;
 
-    // 确保 output 根目录存在
     if (_mkdir(outputRoot.c_str()) != 0 && errno != EEXIST)
     {
         std::cerr << "导出失败: 无法创建输出目录 " << outputRoot << std::endl;
         return;
     }
-    // 确保 Mine 子目录存在
     if (_mkdir((outputRoot + "/" + mineSub).c_str()) != 0 && errno != EEXIST)
     {
         std::cerr << "导出失败: 无法创建 Mine 子目录 " << outputRoot << "/" << mineSub << std::endl;
         return;
     }
-    // 确保 IL 子目录存在
     if (_mkdir(ilDir.c_str()) != 0 && errno != EEXIST)
     {
         std::cerr << "导出失败: 无法创建 IL 子目录 " << ilDir << std::endl;
         return;
     }
 
-    // 仅保留文件名（去路径、去扩展名），统一输出到 Output/Mine/IL/*.il
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos)
@@ -94,13 +92,12 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
 
         for (const auto &wire : mod.wires)
         {
-            file << "  wire \\" << wire.name << "\n";
+            file << "  wire width " << wire.width << " \\" << wire.name << "\n";
         }
 
         int cellCounter = 0;
         for (const auto &cell : mod.cells)
         {
-            // "assign" 在原版 Yosys 中的标准表示为 "$_BUF_" (Buffer)
             std::string type = cell.type;
             if (type == "assign")
             {
@@ -112,14 +109,12 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
             }
 
             file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
-            // 新增：输出参数
             for (const auto &param : cell.parameters)
             {
                 file << "    parameter " << param.first << " " << param.second << "\n";
             }
             for (const auto &conn : cell.connections)
             {
-                // 将左右值别名映射回标准的 A B Y 端口
                 std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
                 file << "    connect " << port << " " << formatSig(conn.second) << "\n";
             }
@@ -137,53 +132,95 @@ std::string AstToRtl::genTemp()
     return "tmp_" + std::to_string(tempCounter++);
 }
 
-void AstToRtl::addWire(RTLIL::Module &module, const std::string &name)
+void AstToRtl::addWire(RTLIL::Module &module, const std::string &name, int width)
 {
     if (wireSet.find(name) == wireSet.end())
     {
-        module.wires.push_back({name});
+        RTLIL::Wire w;
+        w.name = name;
+        w.width = width;
+        module.wires.push_back(w);
         wireSet.insert(name);
+        wireWidthMap[name] = width;
     }
+    else if (width > 1 && wireWidthMap[name] < width)
+    {
+        wireWidthMap[name] = width;
+        for (auto &w : module.wires)
+            if (w.name == name)
+                w.width = width;
+    }
+}
+
+int AstToRtl::parseConstWidth(const std::string &s) const
+{
+    if (s.empty()) return 1;
+    bool allDigits = true;
+    for (char c : s)
+        if (!std::isdigit(static_cast<unsigned char>(c))) { allDigits = false; break; }
+    if (allDigits)
+    {
+        if (s == "0" || s == "1") return 1;
+        return 32;
+    }
+    size_t q = s.find('\'');
+    if (q != std::string::npos && q > 0)
+    {
+        try { return std::stoi(s.substr(0, q)); }
+        catch (...) { return 1; }
+    }
+    return 1;
+}
+
+int AstToRtl::getSigWidth(const std::string &sig) const
+{
+    if (isVerilogConstant(sig))
+        return parseConstWidth(sig);
+    auto it = wireWidthMap.find(sig);
+    if (it != wireWidthMap.end())
+        return it->second;
+    return 1;
 }
 
 std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
 {
     if (node->type == "var")
     {
-        // 变量节点：确保变量已添加到 wires
         addWire(module, node->value);
         return node->value;
     }
     else if (node->type == "number")
     {
-        return node->value; // 直接返回数字字符串
+        return node->value;
     }
     else if (node->type == "bit_select")
     {
-        // 位选择：如 a[7:4]，生成 $_SLICE_ cell
         std::string baseSig = buildExpr(node->children[0].get(), module);
         std::string outSig = genTemp();
-        addWire(module, outSig);
+        int yWidth = node->msb - node->lsb + 1;
+        addWire(module, outSig, yWidth);
 
         RTLIL::Cell sliceCell;
         sliceCell.type = "$_SLICE_";
         sliceCell.connections["A"] = baseSig;
         sliceCell.connections["Y"] = outSig;
         sliceCell.parameters["OFFSET"] = std::to_string(node->lsb);
-        sliceCell.parameters["Y_WIDTH"] = std::to_string(node->msb - node->lsb + 1);
+        sliceCell.parameters["Y_WIDTH"] = std::to_string(yWidth);
         module.cells.push_back(sliceCell);
 
         return outSig;
     }
     else if (node->type == "concat")
     {
-        // 位拼接：如 {a, b}，生成 $_CONCAT_ cell（假设两个元素）
         if (node->children.size() == 2)
         {
             std::string sigA = buildExpr(node->children[0].get(), module);
             std::string sigB = buildExpr(node->children[1].get(), module);
             std::string outSig = genTemp();
-            addWire(module, outSig);
+            int wA = getSigWidth(sigA);
+            int wB = getSigWidth(sigB);
+            int yWidth = wA + wB;
+            addWire(module, outSig, yWidth);
 
             RTLIL::Cell concatCell;
             concatCell.type = "$_CONCAT_";
@@ -201,7 +238,6 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
     }
     else if (node->type == "op")
     {
-        // 操作符节点
         std::string op = node->value;
         std::vector<std::string> operands;
         for (const auto &child : node->children)
@@ -209,8 +245,10 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             operands.push_back(buildExpr(child.get(), module));
         }
 
-        // 根据操作符创建 Cell
         RTLIL::Cell cell;
+        int yWidth = 1;
+
+        // ─── 二输入位运算 ───
         if (op == "&")
         {
             cell.type = "$and";
@@ -218,6 +256,11 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = std::max(wA, wB);
             }
         }
         else if (op == "|")
@@ -227,35 +270,64 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = std::max(wA, wB);
             }
         }
-        else if (op == "!")
+        else if (op == "^")
+        {
+            if (operands.size() == 1)
+            {
+                cell.type = "$redxor";
+                cell.connections["A"] = operands[0];
+                int wA = getSigWidth(operands[0]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                yWidth = 1;
+            }
+            else
+            {
+                cell.type = "$xor";
+                if (operands.size() >= 2)
+                {
+                    cell.connections["A"] = operands[0];
+                    cell.connections["B"] = operands[1];
+                    int wA = getSigWidth(operands[0]);
+                    int wB = getSigWidth(operands[1]);
+                    cell.parameters["A_WIDTH"] = std::to_string(wA);
+                    cell.parameters["B_WIDTH"] = std::to_string(wB);
+                    yWidth = std::max(wA, wB);
+                }
+            }
+        }
+        // ─── 一元运算 ───
+        else if (op == "!" || op == "~")
         {
             cell.type = "$not";
             if (operands.size() >= 1)
             {
                 cell.connections["A"] = operands[0];
-            }
-        }
-        else if (op == "~")
-        {
-            // 新增：按位取反（单目运算）支持
-            cell.type = "$not";
-            if (operands.size() >= 1)
-            {
-                cell.connections["A"] = operands[0];
+                int wA = getSigWidth(operands[0]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                yWidth = wA;
             }
         }
         else if (op == "neg")
         {
-            // 一元负号：实现为 0 - operand
             cell.type = "$sub";
             cell.connections["A"] = "0";
             if (operands.size() >= 1)
             {
                 cell.connections["B"] = operands[0];
+                int wB = getSigWidth(operands[0]);
+                cell.parameters["A_WIDTH"] = "1";
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = wB;
             }
         }
+        // ─── 算术运算 ───
         else if (op == "+")
         {
             cell.type = "$add";
@@ -263,6 +335,11 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = std::max(wA, wB);
             }
         }
         else if (op == "-")
@@ -272,6 +349,11 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = std::max(wA, wB);
             }
         }
         else if (op == "*")
@@ -281,6 +363,11 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = wA + wB;
             }
         }
         else if (op == "/")
@@ -290,27 +377,14 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = wA;
             }
         }
-        else if (op == "^")
-        {
-            // 支持二元异或以及一元归约异或的兼容处理
-            if (operands.size() == 1)
-            {
-                // 归约异或（single operand）：使用名为 "redxor" 的单端口单元表示归约
-                cell.type = "$redxor";
-                cell.connections["A"] = operands[0];
-            }
-            else
-            {
-                cell.type = "$xor";
-                if (operands.size() >= 2)
-                {
-                    cell.connections["A"] = operands[0];
-                    cell.connections["B"] = operands[1];
-                }
-            }
-        }
+        // ─── 比较运算 (1-bit output) ───
         else if (op == "==")
         {
             cell.type = "$eq";
@@ -318,6 +392,9 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
         else if (op == "!=")
@@ -327,6 +404,9 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
         else if (op == ">")
@@ -336,6 +416,9 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
         else if (op == "<")
@@ -345,6 +428,9 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
         else if (op == ">=")
@@ -354,6 +440,9 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
         else if (op == "<=")
@@ -363,8 +452,12 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                cell.parameters["A_WIDTH"] = std::to_string(getSigWidth(operands[0]));
+                cell.parameters["B_WIDTH"] = std::to_string(getSigWidth(operands[1]));
+                yWidth = 1;
             }
         }
+        // ─── 移位 ───
         else if (op == "<<")
         {
             cell.type = "$shl";
@@ -372,6 +465,11 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = wA + wB;
             }
         }
         else if (op == ">>")
@@ -381,19 +479,29 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             {
                 cell.connections["A"] = operands[0];
                 cell.connections["B"] = operands[1];
+                int wA = getSigWidth(operands[0]);
+                int wB = getSigWidth(operands[1]);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = wA;
             }
         }
+        // ─── MUX (三元) ───
         else if (op == "?:")
         {
-            // 三元运算： condition ? trueExpr : falseExpr
-            // AST 中 children 顺序为 [condition, trueExpr, falseExpr]
             if (operands.size() >= 3)
             {
                 cell.type = "$mux";
-                // 对应 Yosys $mux 端口： S (select), A (true), B (false), Y (out)
                 cell.connections["S"] = operands[0];
                 cell.connections["A"] = operands[1];
                 cell.connections["B"] = operands[2];
+                int wS = getSigWidth(operands[0]);
+                int wA = getSigWidth(operands[1]);
+                int wB = getSigWidth(operands[2]);
+                cell.parameters["WIDTH"] = std::to_string(wS);
+                cell.parameters["A_WIDTH"] = std::to_string(wA);
+                cell.parameters["B_WIDTH"] = std::to_string(wB);
+                yWidth = std::max(wA, wB);
             }
             else
             {
@@ -405,11 +513,14 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             throw std::runtime_error("Unsupported operator: " + op);
         }
 
-        // 生成临时输出信号
+        cell.parameters["Y_WIDTH"] = std::to_string(yWidth);
+        if (!cell.parameters.count("A_SIGNED")) cell.parameters["A_SIGNED"] = "0";
+        if (!cell.parameters.count("B_SIGNED")) cell.parameters["B_SIGNED"] = "0";
+
         std::string outSig = genTemp();
         cell.connections["Y"] = outSig;
         module.cells.push_back(cell);
-        addWire(module, outSig);
+        addWire(module, outSig, yWidth);
         return outSig;
     }
     return "";
@@ -423,19 +534,16 @@ void AstToRtl::processModule(ASTNode *moduleNode, RTLIL::Design &design)
     RTLIL::Module module;
     module.name = moduleNode->value.empty() ? "anonymous" : moduleNode->value;
 
-    // 重置临时计数器及 wire 集合（每个模块独立）
     tempCounter = 0;
     wireSet.clear();
+    wireWidthMap.clear();
 
-    // 先收集所有变量（var 节点）
     collectVars(moduleNode, module);
 
-    // 处理模块内的子节点（如 input、output、assign）
     for (const auto &child : moduleNode->children)
     {
         if (child->type == "input" || child->type == "output")
         {
-            // 端口声明：将端口作为 wire 处理（已在 collectVars 中处理）
         }
         else if (child->type == "assign")
         {
@@ -456,7 +564,10 @@ void AstToRtl::collectVars(ASTNode *node, RTLIL::Module &module)
         node->type == "wire" ||
         node->type == "reg")
     {
-        addWire(module, node->value);
+        int w = 1;
+        if (node->msb >= 0 && node->lsb >= 0)
+            w = node->msb - node->lsb + 1;
+        addWire(module, node->value, w);
     }
     for (const auto &child : node->children)
     {
@@ -469,20 +580,48 @@ void AstToRtl::processAssign(ASTNode *assignNode, RTLIL::Module &module)
     if (!assignNode || assignNode->type != "assign" || assignNode->children.empty())
         return;
 
-    // 从 value 中提取等号左边的目标变量
     std::string lhsName = assignNode->value;
     addWire(module, lhsName);
 
-    // 右值表达式是第一个子节点
     ASTNode *rhs = assignNode->children[0].get();
     std::string rhsSignal = buildExpr(rhs, module);
     if (rhsSignal.empty())
         return;
 
+    int rhsW = getSigWidth(rhsSignal);
+    int lhsW = getSigWidth(lhsName);
+    // Verilog 上下文宽度规则：LHS 位宽驱动 RHS 表达式位宽
+    int targetW = std::max(lhsW, rhsW);
+
+    // 更新 RHS 最终信号的位宽（若 LHS 更宽，表达式结果需扩展）
+    if (targetW > rhsW) {
+        wireWidthMap[rhsSignal] = targetW;
+        for (auto &w : module.wires)
+            if (w.name == rhsSignal)
+                w.width = targetW;
+        // 同时更新驱动 rhsSignal 的 cell 的 Y_WIDTH
+        for (auto &cell : module.cells) {
+            auto it = cell.connections.find("Y");
+            if (it != cell.connections.end() && it->second == rhsSignal) {
+                cell.parameters["Y_WIDTH"] = std::to_string(targetW);
+                break;
+            }
+        }
+    }
+
+    // 更新 LHS 的位宽
+    wireWidthMap[lhsName] = targetW;
+    for (auto &w : module.wires)
+        if (w.name == lhsName)
+            w.width = targetW;
+
     RTLIL::Cell assignCell;
     assignCell.type = "assign";
     assignCell.connections["lhs"] = lhsName;
     assignCell.connections["rhs"] = rhsSignal;
+    assignCell.parameters["Y_WIDTH"] = std::to_string(targetW);
+    assignCell.parameters["A_WIDTH"] = std::to_string(targetW);
+    assignCell.parameters["A_SIGNED"] = "0";
     module.cells.push_back(assignCell);
 }
 
@@ -490,6 +629,7 @@ void AstToRtl::processAssignments(ASTNode *root, RTLIL::Module &module)
 {
     tempCounter = 0;
     wireSet.clear();
+    wireWidthMap.clear();
     collectVars(root, module);
     for (const auto &child : root->children)
     {
@@ -512,16 +652,13 @@ bool AstToRtl::isPureNumber(const std::string &str)
     return true;
 }
 
-// 判断字符串是否为 Verilog 常量（纯十进制 或 N'[bBdDoOhH]XXX 格式）
 static bool isVerilogConstant(const std::string &s)
 {
     if (s.empty()) return false;
-    // 纯十进制数字
     bool allDigits = true;
     for (char c : s)
         if (!std::isdigit(static_cast<unsigned char>(c))) { allDigits = false; break; }
     if (allDigits) return true;
-    // Verilog 格式：位宽'基数+数值，如 8'b00001111, 32'hDEAD, 1'b0
     size_t q = s.find('\'');
     if (q != std::string::npos && q > 0 && q + 2 < s.size())
     {
@@ -538,9 +675,19 @@ std::string AstToRtl::formatSig(const std::string &sig)
 {
     if (isVerilogConstant(sig))
     {
-        // 常量值不加反斜杠前缀，让 Yosys 识别为内联常量
         if (sig == "0") return "1'0";
         if (sig == "1") return "1'1";
+        // ILang 格式不需要基数符(b/h/d/o)，直接写 N'value
+        size_t q = sig.find('\'');
+        if (q != std::string::npos && q + 2 < sig.size())
+        {
+            std::string prefix = sig.substr(0, q);
+            char base = static_cast<char>(std::tolower(static_cast<unsigned char>(sig[q + 1])));
+            std::string val = sig.substr(q + 2);
+            if (base == 'b')
+                return prefix + "'" + val; // 二进制：8'b00001111 → 8'00001111
+            // 其他进制保持原样
+        }
         return sig;
     }
     return "\\" + sig;

@@ -7,6 +7,7 @@ namespace RTLIL {
 
     struct Wire {
         std::string name;
+        int width = 1;  // 位宽，默认为 1
     };
 
     struct Cell {

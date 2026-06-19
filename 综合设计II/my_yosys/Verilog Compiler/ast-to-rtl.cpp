@@ -487,17 +487,20 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
             }
         }
         // ─── MUX (三元) ───
+        // Yosys $mux 语义: Y = S ? B : A
+        // Verilog cond ? true_expr : false_expr
+        // 所以: S=cond, B=true_expr, A=false_expr
         else if (op == "?:")
         {
             if (operands.size() >= 3)
             {
                 cell.type = "$mux";
-                cell.connections["S"] = operands[0];
-                cell.connections["A"] = operands[1];
-                cell.connections["B"] = operands[2];
+                cell.connections["S"] = operands[0];   // condition
+                cell.connections["A"] = operands[2];   // false_expr (S=0 时选中)
+                cell.connections["B"] = operands[1];   // true_expr  (S=1 时选中)
                 int wS = getSigWidth(operands[0]);
-                int wA = getSigWidth(operands[1]);
-                int wB = getSigWidth(operands[2]);
+                int wA = getSigWidth(operands[2]);
+                int wB = getSigWidth(operands[1]);
                 cell.parameters["WIDTH"] = std::to_string(wS);
                 cell.parameters["A_WIDTH"] = std::to_string(wA);
                 cell.parameters["B_WIDTH"] = std::to_string(wB);

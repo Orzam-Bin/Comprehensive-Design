@@ -2060,23 +2060,25 @@ void MuxTreeOptimization::optimize(RTLIL::Design &design)
                         continue;
 
                     // 1) 消除常量 selector
+                    // Yosys $mux: Y = S ? B : A, 其中 A=false_expr, B=true_expr
                     long long selVal = 0;
                     if (parseConstant(sel, selVal))
                     {
                         // selector is constant
                         if (selVal == 0)
                         {
-                            // AST maps A to the true branch and B to the false branch.
+                            // S=0 → Y=A (false branch)
                             std::string lhs = getCellOutputSignal(cell);
-                            module.cells[i] = makeAssignCell(lhs, d1);
+                            module.cells[i] = makeAssignCell(lhs, d0);
                             modChanged = true;
                             globalChanged = true;
                             continue;
                         }
                         else
                         {
+                            // S=1 → Y=B (true branch)
                             std::string lhs = getCellOutputSignal(cell);
-                            module.cells[i] = makeAssignCell(lhs, d0);
+                            module.cells[i] = makeAssignCell(lhs, d1);
                             modChanged = true;
                             globalChanged = true;
                             continue;

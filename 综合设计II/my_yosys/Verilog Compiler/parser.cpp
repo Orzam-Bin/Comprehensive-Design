@@ -198,42 +198,6 @@ std::unique_ptr<ASTNode> Parser::parseConditionalExpression() {
     return condition;
 }
 
-// 优先级最低: | (OR)
-std::unique_ptr<ASTNode> Parser::parseOrExpression() {
-    auto left = parseAndExpression();
-
-    while (check(TOKEN_OR)) {
-        Token op = currentToken();
-        advance();
-        auto right = parseAndExpression();
-
-        auto orNode = createNode("op", op.value);
-        orNode->children.push_back(std::move(left));
-        orNode->children.push_back(std::move(right));
-        left = std::move(orNode);
-    }
-
-    return left;
-}
-
-// 优先级: & (AND)
-std::unique_ptr<ASTNode> Parser::parseAndExpression() {
-    auto left = parseEqualityExpression();
-
-    while (check(TOKEN_AND)) {
-        Token op = currentToken();
-        advance();
-        auto right = parseEqualityExpression();
-
-        auto andNode = createNode("op", op.value);
-        andNode->children.push_back(std::move(left));
-        andNode->children.push_back(std::move(right));
-        left = std::move(andNode);
-    }
-
-    return left;
-}
-
 // 优先级: == != (Equality)
 std::unique_ptr<ASTNode> Parser::parseEqualityExpression() {
     auto left = parseRelationalExpression();
@@ -270,11 +234,11 @@ std::unique_ptr<ASTNode> Parser::parseRelationalExpression() {
     return left;
 }
 
-// 优先级: << (Shift)
+// 优先级: << >> (Shift)
 std::unique_ptr<ASTNode> Parser::parseShiftExpression() {
     auto left = parseAdditiveExpression();
 
-    while (check(TOKEN_SHIFT_L)) {
+    while (check(TOKEN_SHIFT_L) || check(TOKEN_SHIFT_RIGHT)) {
         Token op = currentToken();
         advance();
         auto right = parseAdditiveExpression();

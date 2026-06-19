@@ -38,7 +38,6 @@ enum TokenType {
 
     // 操作符
     TOKEN_EQ,       // =
-    TOKEN_AND,      // &
     TOKEN_OR,       // |
     TOKEN_XOR,      // ^ (二元异或)
     TOKEN_NOT,      // !

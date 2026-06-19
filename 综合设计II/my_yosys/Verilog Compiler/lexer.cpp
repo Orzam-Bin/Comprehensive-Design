@@ -240,10 +240,14 @@ Token Lexer::nextToken() {
         break;
     }
     case '<': {
-        // 检测 <= （小于等于）
+        // 检测 <= （小于等于）/ << （左移）
         if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
             pos_ += 2;
             token = { TOKEN_LE, "<=" };
+        }
+        else if (pos_ + 1 < len_ && input_[pos_ + 1] == '<') {
+            pos_ += 2;
+            token = { TOKEN_SHIFT_L, "<<" };
         }
         else {
             pos_++;
@@ -252,10 +256,14 @@ Token Lexer::nextToken() {
         break;
     }
     case '>': {
-        // 检测 >= （大于等于）
+        // 检测 >= （大于等于）/ >> （右移）
         if (pos_ + 1 < len_ && input_[pos_ + 1] == '=') {
             pos_ += 2;
             token = { TOKEN_GE, ">=" };
+        }
+        else if (pos_ + 1 < len_ && input_[pos_ + 1] == '>') {
+            pos_ += 2;
+            token = { TOKEN_SHIFT_RIGHT, ">>" };
         }
         else {
             pos_++;
@@ -343,20 +351,20 @@ Token Lexer::nextToken() {
         token = { TOKEN_DIV, "/" };
         break;
     }
-    case '\\': {  // 移位运算符 << / >>
-        if (pos_ + 1 < len_ && input_[pos_ + 1] == '<') {
-            pos_ += 2;
-            token = { TOKEN_SHIFT_LEFT, "<<" };  // 左移
+    case '\\': {  // Verilog escaped identifier: backslash-identifier terminated by whitespace
+        pos_++;  // skip the backslash
+        size_t start = pos_;
+        while (pos_ < len_ && input_[pos_] != ' ' && input_[pos_] != '\t' &&
+               input_[pos_] != '\n' && input_[pos_] != '\r') {
+            pos_++;
         }
-        else if (pos_ + 1 < len_ && input_[pos_ + 1] == '>') {
-            pos_ += 2;
-            token = { TOKEN_SHIFT_RIGHT, ">>" };  // 右移
-        }
-        else {
+        if (pos_ == start) {
             throw std::runtime_error(
-                "Lexer Error: 无效移位运算符 at pos " + std::to_string(pos_)
+                "Lexer Error: 空转义标识符 at pos " + std::to_string(pos_ - 1)
             );
         }
+        std::string escapedIdent = input_.substr(start, pos_ - start);
+        token = { TOKEN_IDENTIFIER, escapedIdent };
         break;
     }
     case '?': {

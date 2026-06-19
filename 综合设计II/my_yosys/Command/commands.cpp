@@ -47,6 +47,11 @@ static void ensureDesignCompiled()
     if (!quiet)
         std::cout << "Compiling source: " << src << " ..." << std::endl;
     RTLIL::Design d = c.compile(src, /*forceIl*/ false, /*forceDot*/ false, /*quiet*/ quiet);
+    // 检查 design 是否有效（编译失败时 modules 为空）
+    if (d.modules.empty())
+    {
+        throw std::runtime_error("Compilation failed: no modules generated. Check source file syntax.");
+    }
     DesignContext::instance().setDesign(d);
 }
 

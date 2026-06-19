@@ -25,8 +25,6 @@ private:
     std::unique_ptr<ASTNode> parseConditionalExpression();
 
     // 表达式解析层级（按优先级从低到高）
-    std::unique_ptr<ASTNode> parseOrExpression();      // 优先级最低: |
-    std::unique_ptr<ASTNode> parseAndExpression();     // 优先级: &
     std::unique_ptr<ASTNode> parseEqualityExpression(); // 优先级: == !=
     std::unique_ptr<ASTNode> parseRelationalExpression(); // 优先级: > < >= <=
     std::unique_ptr<ASTNode> parseShiftExpression();    // 优先级: <<

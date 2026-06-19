@@ -151,13 +151,22 @@ my_yosys\x64\Debug\my_yosys.exe
 ## 已支持的 Verilog 语法
 
 - `module ... endmodule`
-- `input / output / reg / wire` 声明
+- `input / output / reg / wire` 声明（含 `output reg`）
 - `assign` 连续赋值
 - 多位宽向量 `[msb:lsb]`
-- 位选择 `a[3:0]`，位拼接 `{a, b}`
+- 位选择 `a[3:0]` 和单比特选择 `a[0]`
+- 位拼接 `{a, b}`
 - 算术/位/逻辑/关系/比较/移位运算
+- 三元运算符 `?:`
+- `always @(posedge/negedge clk)` 和 `always @(*)` 块
+- `if-else` 语句（时序和组合）
+- `begin-end` 顺序块
+- 阻塞赋值 `=` 和非阻塞赋值 `<=`
+- 模块实例化（命名 `.port(sig)` 和位置连接）
+- 多模块文件自动展平
 - 多进制数字 (`4'b1010`, `8'hFF`)
 - 单行/多行注释
+- `read_il` 命令读取 ILang 格式文件
 
 ---
 

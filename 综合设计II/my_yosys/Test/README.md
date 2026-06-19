@@ -10,11 +10,14 @@ Test/
 │   └── syntax/              #   语法测试 (2个)
 ├── optimize/                # 优化器测试 (8个)
 ├── circuit/                 # 完整电路测试 (5个)
-├── script/                  # 批处理脚本 (1个)
+├── sequential/              # 时序逻辑测试 (4个)
+├── instantiation/           # 模块实例化测试 (2个)
+├── ilang/                   # ILang 读取测试 (2个)
+├── script/                  # 批处理脚本
 └── README.md
 ```
 
-## 测试清单 (32个 Verilog 文件)
+## 测试清单 (42个文件: 38个 .v + 2个 .il + 2个 脚本)
 
 ### unit/operator/ — 运算符单元测试
 
@@ -73,6 +76,29 @@ Test/
 | `combined.v` | 多运算符混合+位操作+比较+MUX | 自建 |
 | `wreduce.v` | 加减乘除+移位+拼接+异或 (适配自Yosys) | Yosys tests/simple/wreduce.v |
 
+### sequential/ — 时序逻辑测试
+
+| 文件 | 测试内容 | 对应特性 |
+|------|---------|---------|
+| `dff_simple.v` | 基础 DFF: `always @(posedge clk) q <= d` | $dff Cell |
+| `dff_async.v` | 异步复位 DFF: if-else + posedge rst | $mux + $dff |
+| `latch.v` | 组合 always: `always @(*) if(en) q = d` | 组合 mux |
+| `mux_always.v` | 组合 if-else 链 | 组合 mux + assign |
+
+### instantiation/ — 模块实例化测试
+
+| 文件 | 测试内容 | 对应特性 |
+|------|---------|---------|
+| `simple_inst.v` | and_gate 实例化 + 展平 | 命名端口连接 |
+| `hier_add.v` | full_adder_1bit ×2 层次化加法器 | 位选信号 + 多实例展平 |
+
+### ilang/ — ILang 读取测试
+
+| 文件 | 测试内容 | 对应命令 |
+|------|---------|---------|
+| `basic.il` | $and 门 ILang 解析 | read_il |
+| `mux.il` | $mux ILang 解析（含参数） | read_il |
+
 ## 运行测试
 
 ### 方式一: 命令行批处理 (推荐)
@@ -84,11 +110,11 @@ bash Test/script/run_all.sh
 
 输出示例:
 ```
-[ 1/32] unit/operator             arithmetic.v    ... PASS
-[20/32] optimize                  const_fold.v    ... PASS
-[32/32] circuit                   wreduce.v       ... PASS
+[ 1/38] unit/operator             arithmetic.v    ... PASS
+[20/38] optimize                  const_fold.v    ... PASS
+[38/38] unit/syntax               numbers.v       ... PASS
 ============================================
-  结果: 32 通过 / 32 总计
+  结果: 38 通过 / 38 总计
 ```
 
 ### 方式二: 交互模式批处理

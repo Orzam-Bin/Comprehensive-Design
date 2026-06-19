@@ -1769,7 +1769,6 @@ void registerBuiltinCommands()
 
     // 注册命令别名
     CommandRegistry::instance().registerAlias("optimize", "opt");
-    CommandRegistry::instance().registerAlias("write_optimized", "opt");
     CommandRegistry::instance().registerAlias("equiv", "equiv_check");
     CommandRegistry::instance().registerAlias("ls", "status");
     CommandRegistry::instance().registerAlias("stat", "status");

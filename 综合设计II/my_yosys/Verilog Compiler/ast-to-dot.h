@@ -5,7 +5,7 @@
 
 class AstToDot {
 public:
-    // ½« RTLIL::Design µ¼³öÎª Graphviz dot ÎÄ¼ş
-    // filename ¿ÉÒÔÊÇ´øÂ·¾¶»ò²»´øÂ·¾¶µÄ»ùÃû£¬×îÖÕÊä³öµ½ Output/<basename>.dot
+    // å°† RTLIL::Design å¯¼å‡ºä¸º Graphviz dot æ–‡ä»¶
+    // filename å¯ä»¥æ˜¯å¸¦è·¯å¾„æˆ–çº¯æ–‡ä»¶åçš„åŸºæœ¬åç§°ï¼Œæœ€ç»ˆè¾“å‡ºåˆ° Output/DOT/<basename>.dot
     static void exportToDot(const RTLIL::Design& design, const std::string& filename);
 };

@@ -916,17 +916,7 @@ void DeadCodeElimination::optimize(RTLIL::Design &design)
 
 void AlgebraicSimplification::optimize(RTLIL::Design &design)
 {
-    // TODO: 实现代数简化算法
-    // 提示：
-    // 1. 遍历所有模块中的所有 cell
-    // 2. 检查每个 cell 的输入：
-    //    - 如果输入是常量 0/1，应用相应的简化规则
-    //    - 如果两个输入相同 (a & a, a | a)，简化
-    //    - 如果两个输入互反 (a & ~a, a | ~a)，简化
-    // 3. 对于 NOT 门，检查输入是否本身是 NOT 的结果
-    // 4. 如果简化后输出是常量，替换为常量 cell
-    // 5. 使用辅助函数 isConstant(), getConstantValue() 判断和获取常量
-
+    // 应用布尔代数恒等式: 双重否定、幂等律、互补律、吸收律
     for (auto &module : design.modules)
     {
         bool moduleChanged = true;
@@ -1326,18 +1316,7 @@ void AlgebraicSimplification::optimize(RTLIL::Design &design)
 
 void ConstantFolding::optimize(RTLIL::Design &design)
 {
-    // TODO: 实现常量折叠算法
-    // 提示：
-    // 1. 遍历所有模块
-    // 2. 使用 while 循环迭代，直到没有变化
-    // 3. 完全常量折叠：检查所有输入是否为常量，若是则计算结果并替换输出，删除该cell
-    // 4. 部分常量折叠：根据操作符类型处理常量输入
-    //    - and: 0 & x = 0, 1 & x = x
-    //    - or:  1 | x = 1, 0 | x = x
-    //    - not: ~1 = 0, ~0 = 1
-    //    - add/sub: 0 +/- x = x
-    // 5. 需要辅助函数判断是否为常量、解析常量值、计算结果
-    // 6. 简化后若产生新的常量，继续迭代传播
+    // 完全常量折叠 + 部分常量折叠，迭代直到收敛
     // 辅助函数：判断字符串是否为纯数字常量（支持十进制及简单Verilog格式）
     auto isConstant = [](const std::string& s) -> bool {
         if (s.empty()) return false;

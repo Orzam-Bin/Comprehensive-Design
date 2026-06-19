@@ -212,7 +212,7 @@ struct WriteDotCommand : public Command
     void execute(const std::vector<std::string> &args) override
     {
         ensureDesignCompiled();
-        std::string out = "Output/graph.dot";
+        std::string out = "graph";  // basename only, net.cpp handles Output/Mine/Net/Dot/ prefix
         std::string layout = "lr";
         bool showStats = false;
         for (size_t i = 1; i < args.size(); ++i)
@@ -787,7 +787,7 @@ struct ShowDotCommand : public Command
     void execute(const std::vector<std::string> &args) override
     {
         ensureDesignCompiled();
-        std::string out = "Output/graph.dot";
+        std::string out = "graph";  // basename only, net.cpp handles directory prefix
         std::string layout = "lr";
         for (size_t i = 1; i < args.size(); ++i)
         {
@@ -800,10 +800,9 @@ struct ShowDotCommand : public Command
                 out = args[i];
             }
         }
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
         NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout);
 
-        // 计算 PNG 路径
+        // 计算 PNG 路径 (与 net.cpp 中的 pngDir 保持一致)
         std::string baseName = out;
         size_t slashPos = baseName.find_last_of("/\\");
         if (slashPos != std::string::npos)

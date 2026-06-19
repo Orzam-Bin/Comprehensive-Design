@@ -37,29 +37,26 @@
     <Filter Include="资源文件\Test">
       <UniqueIdentifier>{bc63057f-8fa9-4f5a-8212-b8d8c423b18d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Output">
-      <UniqueIdentifier>{cab28c16-3b75-4f1d-ab6a-db4153bde051}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Test\Single">
+    <Filter Include="资源文件\Test\unit">
       <UniqueIdentifier>{5f58298b-2c8b-4b45-9f1a-5750a563afff}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Test\Batch">
+    <Filter Include="资源文件\Test\unit\operator">
+      <UniqueIdentifier>{11111111-1111-1111-1111-111111111111}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\unit\expression">
+      <UniqueIdentifier>{22222222-2222-2222-2222-222222222222}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\unit\syntax">
+      <UniqueIdentifier>{33333333-3333-3333-3333-333333333333}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="资源文件\Test\optimize">
       <UniqueIdentifier>{e7758a02-1837-4180-ba0d-3ae5644ef4e7}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Output\IL">
-      <UniqueIdentifier>{7ba9457a-37b0-4533-861b-54542de9bd8c}</UniqueIdentifier>
+    <Filter Include="资源文件\Test\circuit">
+      <UniqueIdentifier>{44444444-4444-4444-4444-444444444444}</UniqueIdentifier>
     </Filter>
-    <Filter Include="资源文件\Output\Net">
-      <UniqueIdentifier>{ef02ee93-8e0b-4485-bbc6-26496ebe839f}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Output\Net\Dot">
-      <UniqueIdentifier>{faa744b1-f745-4a0b-9304-16f77e2cf93e}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Output\Net\Png">
-      <UniqueIdentifier>{ebea8436-5075-4a07-b897-d17de9f0f617}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="资源文件\Target">
-      <UniqueIdentifier>{da845152-e8a4-4a55-aef1-ec9c331579b4}</UniqueIdentifier>
+    <Filter Include="资源文件\Test\script">
+      <UniqueIdentifier>{55555555-5555-5555-5555-555555555555}</UniqueIdentifier>
     </Filter>
     <Filter Include="头文件\Command">
       <UniqueIdentifier>{f4a547a9-e031-408a-933c-2cb652888c56}</UniqueIdentifier>
@@ -142,43 +139,110 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Test\Single\single_test_1.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\arithmetic.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_2.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\bit_slice_concat.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_3.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\bitwise.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_4.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\comparison.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_5.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\concat_bitselect.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_6.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\eq_rel.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_7.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\logical.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_8.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\mixed_ops.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_11.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\mul_div.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_12.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\shift.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_13.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\ternary.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\single_test_14.v" />
-    <None Include="Test\Single\single_test_15.v">
-      <Filter>资源文件\Test\Single</Filter>
+    <None Include="Test\unit\operator\unary_neg.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
     </None>
-    <None Include="Test\Single\dead_test1.v" />
+    <None Include="Test\unit\operator\unary_not.v">
+      <Filter>资源文件\Test\unit\operator</Filter>
+    </None>
+    <None Include="Test\unit\expression\basic_arith.v">
+      <Filter>资源文件\Test\unit\expression</Filter>
+    </None>
+    <None Include="Test\unit\expression\chained_assign.v">
+      <Filter>资源文件\Test\unit\expression</Filter>
+    </None>
+    <None Include="Test\unit\expression\dependency_graph.v">
+      <Filter>资源文件\Test\unit\expression</Filter>
+    </None>
+    <None Include="Test\unit\expression\precedence.v">
+      <Filter>资源文件\Test\unit\expression</Filter>
+    </None>
+    <None Include="Test\unit\syntax\comments.v">
+      <Filter>资源文件\Test\unit\syntax</Filter>
+    </None>
+    <None Include="Test\unit\syntax\numbers.v">
+      <Filter>资源文件\Test\unit\syntax</Filter>
+    </None>
+    <None Include="Test\optimize\algebraic.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\const_fold.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\cse.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\cse_reuse.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\dead_code_complex.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\dead_code_simple.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\mux_tree.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\optimize\pattern_match.v">
+      <Filter>资源文件\Test\optimize</Filter>
+    </None>
+    <None Include="Test\circuit\combined.v">
+      <Filter>资源文件\Test\circuit</Filter>
+    </None>
+    <None Include="Test\circuit\full_adder.v">
+      <Filter>资源文件\Test\circuit</Filter>
+    </None>
+    <None Include="Test\circuit\half_adder.v">
+      <Filter>资源文件\Test\circuit</Filter>
+    </None>
+    <None Include="Test\circuit\ripple_adder_4bit.v">
+      <Filter>资源文件\Test\circuit</Filter>
+    </None>
+    <None Include="Test\circuit\wreduce.v">
+      <Filter>资源文件\Test\circuit</Filter>
+    </None>
+    <None Include="Test\script\run_all.sh">
+      <Filter>资源文件\Test\script</Filter>
+    </None>
+    <None Include="Test\script\run_all.txt">
+      <Filter>资源文件\Test\script</Filter>
+    </None>
+    <None Include="Test\README.md">
+      <Filter>资源文件\Test</Filter>
+    </None>
   </ItemGroup>
 </Project>

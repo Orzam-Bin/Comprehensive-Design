@@ -59,8 +59,10 @@
 │   ├── Yosys Optimization/
 │   │   └── opt.h / opt.cpp
 │   └── Test/
-│       ├── Single/                     # 单文件 Verilog 测试用例
-│       └── Batch/batch_test.txt
+│       ├── unit/                       # 单元测试 (operator/expression/syntax)
+│       ├── optimize/                   # 优化器专项测试
+│       ├── circuit/                    # 完整电路测试
+│       └── script/                     # 批处理脚本 (run_all.sh/run_all.txt)
 ```
 
 ---

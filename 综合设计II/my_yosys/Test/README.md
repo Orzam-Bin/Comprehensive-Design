@@ -75,18 +75,38 @@ Test/
 
 ## 运行测试
 
+### 方式一: 命令行批处理 (推荐)
+
 ```bash
-# 单个文件快速测试
-./my_yosys.exe Test/circuit/half_adder.v mine
+# 在项目根目录运行，自动遍历所有32个测试文件并汇总
+bash Test/script/run_all.sh
+```
 
-# 交互模式批量测试
+输出示例:
+```
+[ 1/32] unit/operator             arithmetic.v    ... PASS
+[20/32] optimize                  const_fold.v    ... PASS
+[32/32] circuit                   wreduce.v       ... PASS
+============================================
+  结果: 32 通过 / 32 总计
+```
+
+### 方式二: 交互模式批处理
+
+```
+# 先启动交互终端
+./x64/Debug/my_yosys.exe
+
+# 在终端中输入
 my_yosys> source Test/script/run_all.txt
+```
 
-# 或逐个运行所有文件
-for f in Test/unit/operator/*.v Test/unit/expression/*.v \
-         Test/unit/syntax/*.v Test/optimize/*.v Test/circuit/*.v; do
-    ./my_yosys.exe "$f" mine
-done
+> **注意:** 交互模式使用 `_getch()` 逐字符读取，不支持管道输入。批处理请用方式一。
+
+### 方式三: 单文件测试
+
+```bash
+./x64/Debug/my_yosys.exe Test/circuit/half_adder.v mine
 ```
 
 ## 命名规范

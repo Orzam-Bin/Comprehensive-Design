@@ -53,6 +53,14 @@ static std::vector<std::string> getRegisteredCommandNames()
 static std::string readLineWithTabCompletion(const std::string &prompt)
 {
 #ifdef _WIN32
+    // Tab 循环补全状态（static 保证跨 Tab / Enter 键保持）
+    static std::vector<std::string> cycleMatches;
+    static size_t cycleIndex = 0;
+    static std::string cyclePrefix;     // 本轮补全开始时的原始前缀
+    static bool cycleIsArg = false;     // true=参数补全, false=命令名补全
+    static std::string cycleCmdName;    // 参数补全时对应的命令名
+    static size_t cycleLastTokenStart;  // buffer 中最后一个 token 的起始位置
+
     std::string buffer;
     std::cout << prompt << std::flush;
     while (true)
@@ -67,12 +75,6 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
         }
         if (ch == 9)
         { // Tab
-            // Tab 循环补全状态（static 保证跨 Tab 键保持）
-            static std::vector<std::string> cycleMatches;
-            static size_t cycleIndex = 0;
-            static std::string cyclePrefix;  // 本轮补全开始时的原始前缀
-            static bool cycleIsArg = false;  // true=参数补全, false=命令名补全
-            static std::string cycleCmdName; // 参数补全时对应的命令名
 
             // 寻找第一个空白：无空白→命令名补全，有空白→参数补全
             size_t firstSpace = buffer.find_first_of(" \t");
@@ -158,6 +160,7 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
                         lastTokenStart = pos2;
                     }
                 }
+                cycleLastTokenStart = lastTokenStart;  // 保存供 Enter 下钻使用
 
                 // 检查是否在继续上一轮参数循环
                 bool continuing = cycleIsArg &&
@@ -186,10 +189,21 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
                         buffer.replace(lastTokenStart, std::string::npos, completion);
                     else
                         buffer = buffer; // 不变
-                    cyclePrefix.clear();
-                    cycleMatches.clear();
-                    cycleIndex = 0;
-                    cycleIsArg = false;
+                    // 若匹配项是目录（以 / 结尾），保留 cycleIsArg 以便 Enter 下钻
+                    if (!completion.empty() && completion.back() == '/')
+                    {
+                        cyclePrefix = completion;
+                        cycleMatches.clear();
+                        cycleIndex = 0;
+                        // cycleIsArg 保持 true，cycleCmdName 不变
+                    }
+                    else
+                    {
+                        cyclePrefix.clear();
+                        cycleMatches.clear();
+                        cycleIndex = 0;
+                        cycleIsArg = false;
+                    }
                     // 重画整行
                     std::cout << "\r" << prompt << buffer
                               << "                              "
@@ -272,6 +286,62 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
         }
         if (ch == 13)
         { // Enter
+            // 检查 1：Tab 补全循环中，当前显示的匹配项是目录 → 下钻进入
+            if (cycleIsArg && !cycleMatches.empty() && cycleLastTokenStart <= buffer.size())
+            {
+                size_t displayedIdx = (cycleIndex == 0) ? (cycleMatches.size() - 1) : (cycleIndex - 1);
+                std::string currentMatch = cycleMatches[displayedIdx];
+                if (!currentMatch.empty() && currentMatch.back() == '/')
+                {
+                    // 目录下钻：替换最后 token 为目录路径，保留补全状态以便 Tab 继续浏览
+                    buffer.replace(cycleLastTokenStart, std::string::npos, currentMatch);
+                    cyclePrefix = currentMatch;
+                    cycleMatches.clear();
+                    cycleIndex = 0;
+                    cycleIsArg = true;  // 保持参数补全模式，下次 Tab 直接展示子目录内容
+                    // 重画整行
+                    std::cout << "\r" << prompt << buffer
+                              << "                              "
+                              << "\r" << prompt << buffer << std::flush;
+                    continue;
+                }
+            }
+            // 检查 2：非补全模式下，最后参数以 / 结尾且是有效目录 → 不提交，预备 Tab 浏览
+            if (!cycleIsArg || cycleMatches.empty())
+            {
+                size_t firstSpace = buffer.find_first_of(" \t");
+                if (firstSpace != std::string::npos)
+                {
+                    size_t pos = buffer.size();
+                    while (pos > 0 && (buffer[pos - 1] == ' ' || buffer[pos - 1] == '\t'))
+                        --pos;
+                    size_t wordEnd = pos;
+                    while (pos > 0 && buffer[pos - 1] != ' ' && buffer[pos - 1] != '\t')
+                        --pos;
+                    std::string lastToken = buffer.substr(pos, wordEnd - pos);
+                    if (!lastToken.empty() && lastToken.back() == '/')
+                    {
+                        // 去掉尾部斜杠以兼容 GetFileAttributesA
+                        std::string dirPath = lastToken.substr(0, lastToken.size() - 1);
+                        DWORD attrs = GetFileAttributesA(dirPath.c_str());
+                        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))
+                        {
+                            // 预设补全状态，下次 Tab 从该目录开始
+                            cyclePrefix = lastToken;
+                            cycleMatches.clear();
+                            cycleIndex = 0;
+                            cycleIsArg = true;
+                            // 定位命令名以设置 cycleCmdName
+                            size_t sp = buffer.find_first_of(" \t");
+                            if (sp != std::string::npos)
+                                cycleCmdName = toLowerStr(buffer.substr(0, sp));
+                            // 不提交，刷新显示
+                            std::cout << "\r" << prompt << buffer << std::flush;
+                            continue;
+                        }
+                    }
+                }
+            }
             std::cout << std::endl;
             return buffer;
         }

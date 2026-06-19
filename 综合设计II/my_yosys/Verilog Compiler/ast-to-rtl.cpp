@@ -1,6 +1,7 @@
 ﻿#include "ast-to-rtl.h"
 #include <unordered_map>
 #include <algorithm>
+#include <cctype>
 
 RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
 {
@@ -501,15 +502,36 @@ bool AstToRtl::isPureNumber(const std::string &str)
     return true;
 }
 
+// 判断字符串是否为 Verilog 常量（纯十进制 或 N'[bBdDoOhH]XXX 格式）
+static bool isVerilogConstant(const std::string &s)
+{
+    if (s.empty()) return false;
+    // 纯十进制数字
+    bool allDigits = true;
+    for (char c : s)
+        if (!std::isdigit(static_cast<unsigned char>(c))) { allDigits = false; break; }
+    if (allDigits) return true;
+    // Verilog 格式：位宽'基数+数值，如 8'b00001111, 32'hDEAD, 1'b0
+    size_t q = s.find('\'');
+    if (q != std::string::npos && q > 0 && q + 2 < s.size())
+    {
+        for (size_t i = 0; i < q; i++)
+            if (!std::isdigit(static_cast<unsigned char>(s[i]))) return false;
+        char base = std::tolower(static_cast<unsigned char>(s[q + 1]));
+        if (base == 'b' || base == 'h' || base == 'd' || base == 'o')
+            return true;
+    }
+    return false;
+}
+
 std::string AstToRtl::formatSig(const std::string &sig)
 {
-    if (isPureNumber(sig))
+    if (isVerilogConstant(sig))
     {
-        if (sig == "0")
-            return "1'0";
-        if (sig == "1")
-            return "1'1";
-        return "32'" + sig; // 多位宽数字降级处理
+        // 常量值不加反斜杠前缀，让 Yosys 识别为内联常量
+        if (sig == "0") return "1'0";
+        if (sig == "1") return "1'1";
+        return sig;
     }
     return "\\" + sig;
 }

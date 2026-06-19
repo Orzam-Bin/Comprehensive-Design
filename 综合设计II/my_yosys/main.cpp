@@ -112,6 +112,9 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
                             tokens.push_back(buffer.substr(start, i - start));
                         }
                     }
+                    // 如果 buffer 以空白结尾，追加空 token 表示用户准备输入下一个参数
+                    if (!buffer.empty() && (buffer.back() == ' ' || buffer.back() == '\t'))
+                        tokens.push_back("");
                 }
 
                 // 查找命令
@@ -139,15 +142,21 @@ static std::string readLineWithTabCompletion(const std::string &prompt)
                 size_t lastTokenStart = buffer.size();
                 if (!tokens.empty())
                 {
-                    // 从后往前找到最后一个 token 的起始位置
-                    size_t pos2 = buffer.size();
-                    // 跳过尾部空白（如果有的话；但一般 Tab 时尾部无空白，因为空白代表新 token 开始）
-                    while (pos2 > 0 && (buffer[pos2 - 1] == ' ' || buffer[pos2 - 1] == '\t'))
-                        --pos2;
-                    // 回退到 token 开头
-                    while (pos2 > 0 && buffer[pos2 - 1] != ' ' && buffer[pos2 - 1] != '\t')
-                        --pos2;
-                    lastTokenStart = pos2;
+                    if (lastToken.empty())
+                    {
+                        // 尾部空白 → 空 token，补全起点就是 buffer 末尾
+                        lastTokenStart = buffer.size();
+                    }
+                    else
+                    {
+                        // 从后往前找到最后一个 token 的起始位置
+                        size_t pos2 = buffer.size();
+                        while (pos2 > 0 && (buffer[pos2 - 1] == ' ' || buffer[pos2 - 1] == '\t'))
+                            --pos2;
+                        while (pos2 > 0 && buffer[pos2 - 1] != ' ' && buffer[pos2 - 1] != '\t')
+                            --pos2;
+                        lastTokenStart = pos2;
+                    }
                 }
 
                 // 检查是否在继续上一轮参数循环

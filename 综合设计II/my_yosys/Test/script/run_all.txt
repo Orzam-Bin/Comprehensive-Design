@@ -1,0 +1,59 @@
+# my_yosys 全量测试脚本
+# 用法: 在 my_yosys 交互终端中输入: source Test/script/run_all.txt
+# 或在命令行: my_yosys.exe <verilog_file> mine
+
+# === 单元测试: 运算符 ===
+read_verilog Test/unit/operator/arithmetic.v
+read_verilog Test/unit/operator/bit_slice_concat.v
+read_verilog Test/unit/operator/bitwise.v
+read_verilog Test/unit/operator/comparison.v
+read_verilog Test/unit/operator/concat_bitselect.v
+read_verilog Test/unit/operator/eq_rel.v
+read_verilog Test/unit/operator/logical.v
+read_verilog Test/unit/operator/mixed_ops.v
+read_verilog Test/unit/operator/mul_div.v
+read_verilog Test/unit/operator/shift.v
+read_verilog Test/unit/operator/ternary.v
+read_verilog Test/unit/operator/unary_neg.v
+read_verilog Test/unit/operator/unary_not.v
+
+# === 单元测试: 表达式 ===
+read_verilog Test/unit/expression/basic_arith.v
+read_verilog Test/unit/expression/chained_assign.v
+read_verilog Test/unit/expression/dependency_graph.v
+read_verilog Test/unit/expression/precedence.v
+
+# === 单元测试: 语法 ===
+read_verilog Test/unit/syntax/comments.v
+read_verilog Test/unit/syntax/numbers.v
+
+# === 优化器测试 ===
+read_verilog Test/optimize/algebraic.v
+opt -pass AlgebraicSimplification
+read_verilog Test/optimize/const_fold.v
+opt -pass ConstantFolding
+read_verilog Test/optimize/cse.v
+opt -pass CommonSubexpressionElimination
+read_verilog Test/optimize/cse_reuse.v
+opt -pass CommonSubexpressionElimination
+read_verilog Test/optimize/dead_code_complex.v
+opt -pass DeadCodeElimination
+read_verilog Test/optimize/dead_code_simple.v
+opt -pass DeadCodeElimination
+read_verilog Test/optimize/mux_tree.v
+opt -pass MuxTreeOptimization
+read_verilog Test/optimize/pattern_match.v
+opt -pass PatternMatching
+
+# === 电路测试 ===
+read_verilog Test/circuit/combined.v
+read_verilog Test/circuit/full_adder.v
+read_verilog Test/circuit/half_adder.v
+read_verilog Test/circuit/ripple_adder_4bit.v
+read_verilog Test/circuit/wreduce.v
+
+# === 全量优化 ===
+opt
+
+# === 完成 ===
+status

@@ -1,0 +1,6 @@
+# 工作流 6.3：等价性验证流程
+read_verilog Test/unit/expression/basic_arith.v
+equiv_make golden
+opt
+equiv_make gate
+equiv_check

@@ -75,7 +75,7 @@ inline void writeDesignIlang(std::ostream &os, const Design &design)
                 type = "$" + type;
             os << "  cell " << type << " $cell_" << cellIdx++ << "\n";
             for (const auto &p : c.parameters)
-                os << "    parameter " << p.first << " " << p.second << "\n";
+                os << "    parameter \\" << p.first << " " << p.second << "\n";
             for (const auto &conn : c.connections) {
                 std::string port = conn.first;
                 if (!port.empty() && port[0] != '\\') port = "\\" + port;

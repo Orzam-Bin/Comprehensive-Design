@@ -1,0 +1,8 @@
+# 工作流 6.1：基本综合流程
+read_verilog Test/unit/expression/basic_arith.v
+status
+write_dot -layout lr
+opt
+opt_diff
+write_dot -layout lr -stats
+write_il result.il

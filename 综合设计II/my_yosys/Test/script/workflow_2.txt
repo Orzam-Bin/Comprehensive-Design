@@ -1,0 +1,10 @@
+# 工作流 6.2：分步调试流程
+read_verilog Test/unit/expression/basic_arith.v
+show_rtlil
+opt -list
+opt -pass ConstantPropagation
+show_rtlil
+opt -pass DeadCodeElimination
+status
+opt
+write_dot -stats

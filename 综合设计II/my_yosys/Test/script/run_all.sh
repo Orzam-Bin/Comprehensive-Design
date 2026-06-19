@@ -25,14 +25,16 @@ echo ""
 
 # 收集所有 .v 测试文件
 TEST_FILES=$(find "$TEST_DIR" -name "*.v" -type f | sort)
+# 动态计算总数
+TOTAL_FILES=$(echo "$TEST_FILES" | grep -c '\.v$' || echo 0)
 
 for f in $TEST_FILES; do
     TOTAL=$((TOTAL + 1))
     name=$(basename "$f")
     dir=$(dirname "$f")
-    category=$(echo "$dir" | sed 's|Test/||' | sed 's|/|/|g')
+    category=$(echo "$dir" | sed 's|Test/||' | sed 's|/|/g')
 
-    printf "[%2d/32] %-25s %-30s ... " "$TOTAL" "$category" "$name"
+    printf "[%2d/%d] %-25s %-30s ... " "$TOTAL" "$TOTAL_FILES" "$category" "$name"
 
     result=$("$EXE" "$f" mine 2>&1)
     if echo "$result" | grep -q "综合+优化成功"; then

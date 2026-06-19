@@ -1,4 +1,5 @@
 ﻿#include "lexer.h"
+#include <algorithm>
 
 // 对外接口：解析文件
 std::vector<Token> Lexer::tokenize(const std::string& filePath) {
@@ -155,7 +156,10 @@ std::string Lexer::parseNumber() {
 
 // 读取文件内容
 std::string Lexer::readFile(const std::string& filePath) {
-    std::ifstream file(filePath, std::ios::in | std::ios::binary);
+    // 规范化路径：将 Windows 反斜杠转换为正斜杠
+    std::string normalizedPath = filePath;
+    std::replace(normalizedPath.begin(), normalizedPath.end(), '\\', '/');
+    std::ifstream file(normalizedPath, std::ios::in | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("Lexer Error: 无法打开文件 - " + filePath);
     }

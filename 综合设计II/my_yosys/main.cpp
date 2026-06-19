@@ -360,6 +360,8 @@ void printHelp()
 void processCommand(const std::string &verilogFile, const std::string &mode, bool forceExportIl = false)
 {
     std::string filePath = verilogFile;
+    // 规范化路径：将 Windows 反斜杠转换为正斜杠
+    std::replace(filePath.begin(), filePath.end(), '\\', '/');
 
     // 检查文件扩展名
     auto endsWith = [](const std::string &str, const std::string &suffix)
@@ -508,12 +510,60 @@ int main(int argc, char *argv[])
 {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    // 将工作目录设置为项目根目录（exe 位于 x64/Debug/ 下，需向上两级）
+    {
+        wchar_t exePathW[MAX_PATH];
+        if (GetModuleFileNameW(NULL, exePathW, MAX_PATH) > 0)
+        {
+            std::filesystem::path exeDir = std::filesystem::path(exePathW).parent_path();
+            // 向上两级：x64/Debug/ → x64/ → 项目根目录
+            std::filesystem::path projectRoot = exeDir.parent_path().parent_path();
+            std::error_code ec;
+            std::filesystem::current_path(projectRoot, ec);
+        }
+    }
 #endif
 
     if (argc == 1)
     {
         // 双击无参数时直接进入交互模式
         runInteractiveShell();
+    }
+    else if (argc == 2)
+    {
+        // 脚本模式：执行批处理脚本文件
+        std::string scriptPath = argv[1];
+        std::replace(scriptPath.begin(), scriptPath.end(), '\\', '/');
+        std::ifstream ifs(scriptPath);
+        if (!ifs.is_open())
+        {
+            std::cerr << "错误: 无法打开脚本文件: " << scriptPath << std::endl;
+            return 1;
+        }
+        // 注册内置命令
+        registerBuiltinCommands();
+        DesignContext::instance().setBatchMode(true);
+        std::string line;
+        int lineNo = 0;
+        while (std::getline(ifs, line))
+        {
+            ++lineNo;
+            size_t f = line.find_first_not_of(" \t\r\n");
+            if (f == std::string::npos) continue;
+            std::string t = line.substr(f);
+            if (t.empty() || t[0] == '#') continue;
+            std::cout << "[脚本] " << t << std::endl;
+            try
+            {
+                CommandRegistry::instance().executeLine(t);
+            }
+            catch (const std::exception &e)
+            {
+                std::cerr << "脚本错误 (行 " << lineNo << "): " << e.what() << std::endl;
+            }
+        }
+        DesignContext::instance().setBatchMode(false);
+        std::cout << "\n脚本执行完毕。" << std::endl;
     }
     else if (argc == 3)
     {
@@ -523,7 +573,10 @@ int main(int argc, char *argv[])
     else
     {
         // 参数不正确
-        std::cerr << "错误: 参数不正确，使用方法: " << argv[0] << " <verilog_file.v> <mode>" << std::endl;
+        std::cerr << "错误: 参数不正确，使用方法: " << argv[0] << " [<脚本文件>]" << std::endl;
+        std::cerr << "  " << argv[0] << "                     进入交互模式" << std::endl;
+        std::cerr << "  " << argv[0] << " <script.txt>        执行批处理脚本" << std::endl;
+        std::cerr << "  " << argv[0] << " <file.v> <mode>     单文件快速编译 (mode=mine|yosys)" << std::endl;
         return 1;
     }
 

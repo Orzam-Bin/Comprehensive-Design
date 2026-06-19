@@ -1,0 +1,8 @@
+# 工作流 6.4：可视化分析流程
+read_verilog Test/unit/expression/basic_arith.v
+write_ast
+write_dot -layout lr
+trace to c
+trace from a
+critical_path
+opt_diff

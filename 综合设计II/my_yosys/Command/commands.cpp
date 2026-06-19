@@ -71,6 +71,8 @@ static std::vector<std::string> getPathCompletions(const std::string &prefix, bo
     if (slash != std::string::npos)
     {
         searchDir = prefix.substr(0, slash);
+        // 规范化目录路径中的反斜杠
+        std::replace(searchDir.begin(), searchDir.end(), '\\', '/');
         partial = prefix.substr(slash + 1);
     }
 
@@ -122,6 +124,8 @@ struct ReadVerilogCommand : public Command
         if (args.size() < 2)
             throw std::runtime_error("Usage: read_verilog <file>");
         std::string file = args[1];
+        // 规范化路径：将 Windows 反斜杠转换为正斜杠
+        std::replace(file.begin(), file.end(), '\\', '/');
         // 验证存在
         std::ifstream ifs(file);
         if (!ifs.is_open())
@@ -158,6 +162,8 @@ struct ReadIlCommand : public Command
         if (args.size() < 2)
             throw std::runtime_error("Usage: read_il <file>");
         std::string file = args[1];
+        // 规范化路径：将 Windows 反斜杠转换为正斜杠
+        std::replace(file.begin(), file.end(), '\\', '/');
         std::ifstream ifs(file);
         if (!ifs.is_open())
             throw std::runtime_error("Cannot open file: " + file);
@@ -216,9 +222,23 @@ struct WriteIlCommand : public Command
             throw std::runtime_error("No RTLIL in context. Please run: read_verilog <file> first.");
         }
 
-        std::string out = "Output/design.il";
+        std::string out;
         if (args.size() >= 2)
-            out = args[1];
+        {
+            std::string userArg = args[1];
+            // 规范化路径
+            std::replace(userArg.begin(), userArg.end(), '\\', '/');
+            // 如果是裸文件名（无目录部分），输出到 Output/Mine/IL/
+            size_t slash = userArg.find_last_of('/');
+            if (slash == std::string::npos)
+                out = "Output/Mine/IL/" + userArg;
+            else
+                out = userArg;
+        }
+        else
+        {
+            out = "Output/Mine/IL/design.il";
+        }
 
         std::filesystem::path outPath(out);
         if (!outPath.parent_path().empty())
@@ -297,7 +317,11 @@ struct WriteDotCommand : public Command
             statsLabel = ss.str();
         }
 
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+        {
+            auto outPath = std::filesystem::path(out);
+            if (!outPath.parent_path().empty())
+                std::filesystem::create_directories(outPath.parent_path());
+        }
         NetPlotter::exportToDot(DesignContext::instance().getDesign(), out, layout, statsLabel);
         std::cout << "DOT exported to " << out << " (layout: " << layout << (showStats ? ", +stats" : "") << ")\n";
     }
@@ -516,10 +540,14 @@ struct EquivCheckCommand : public Command
         }
 
         // 调用 Yosys 做等价性比较，并把输出写日志
+        // 注意：golden.il 和 gate.il 包含同名模块，需先 rename 区分，再 equiv_make 关联
         {
             std::ostringstream cmd;
-            cmd << "yosys -q -p \"read_ilang " << goldPath
+            cmd << "yosys -p \"read_ilang " << goldPath
+                << "; rename \\" << top << " \\golden"
                 << "; read_ilang " << gatePath
+                << "; rename \\" << top << " \\gate"
+                << "; equiv_make \\golden \\gate \\equiv_test"
                 << "; equiv_simple; equiv_status\" > \"" << logPath << "\" 2>&1";
             std::cout << "Running: " << cmd.str() << "  (equivalence check)\n";
             int rc = std::system(cmd.str().c_str());
@@ -1169,7 +1197,11 @@ struct WriteAstCommand : public Command
         auto astRoot = parser.parse(tokens);
 
         // 输出目录
-        std::filesystem::create_directories(std::filesystem::path(out).parent_path());
+        {
+            auto outPath = std::filesystem::path(out);
+            if (!outPath.parent_path().empty())
+                std::filesystem::create_directories(outPath.parent_path());
+        }
 
         std::string baseName = out;
         {

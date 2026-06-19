@@ -20,6 +20,7 @@ namespace RTLIL {
         std::string name;
         std::vector<Wire> wires;
         std::vector<Cell> cells;
+        std::vector<std::string> ports;  // 有序端口名列表（用于模块实例化展平）
     };
 
     struct Design {

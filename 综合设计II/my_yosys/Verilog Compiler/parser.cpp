@@ -46,7 +46,22 @@ std::unique_ptr<ASTNode> Parser::parse(const std::vector<Token>& tokens) {
         return nullptr;
     }
 
-    return parseModule();
+    // 支持多模块文件: 收集所有 module 到一个 root 节点
+    auto root = createNode("root", "");
+    while (!check(TOKEN_EOF)) {
+        if (check(TOKEN_MODULE)) {
+            root->children.push_back(parseModule());
+        }
+        else {
+            // 跳过未知顶层 token（不太可能，但做防御性处理）
+            advance();
+        }
+    }
+
+    // 单模块时直接返回该模块（兼容旧行为）
+    if (root->children.size() == 1)
+        return std::move(root->children[0]);
+    return root;
 }
 
 std::unique_ptr<ASTNode> Parser::parseModule() {
@@ -122,6 +137,22 @@ std::unique_ptr<ASTNode> Parser::parseModule() {
         }
         else if (check(TOKEN_ALWAYS)) {
             moduleNode->children.push_back(parseAlwaysBlock());
+        }
+        else if (check(TOKEN_IDENTIFIER)) {
+            // 可能是模块实例化: module_name inst_name (...)
+            // 向前看 1 个 token 判断
+            Token firstToken = currentToken();
+            advance();  // 消耗模块名
+            if (check(TOKEN_IDENTIFIER)) {
+                // 模块名 + 实例名 → 模块实例化
+                // 注意: pos_ 现在指向实例名, parseModuleInstantiation 从实例名开始解析
+                moduleNode->children.push_back(parseModuleInstantiation(firstToken.value));
+            }
+            else {
+                // 不是实例化，回退并报错
+                pos_--;
+                throw std::runtime_error("Parser Error: Unexpected token in module body: " + firstToken.value);
+            }
         }
         else {
             throw std::runtime_error("Parser Error: Unexpected token in module body: " + currentToken().value);
@@ -478,16 +509,25 @@ std::unique_ptr<ASTNode> Parser::parseBitXorExpression() {
 }
 
 std::unique_ptr<ASTNode> Parser::parseBitSelect(ASTNode* base) {
-    // 解析位选择，如 a[7:4]
+    // 解析位选择: a[7:4] (范围) 或 a[0] (单比特)
     expect(TOKEN_LBRACKET, "期望 '[' 开始位选择");
     Token msbToken = expect(TOKEN_NUMBER, "期望 MSB 数字");
-    expect(TOKEN_COLON, "期望 ':' 分隔 MSB 和 LSB");
-    Token lsbToken = expect(TOKEN_NUMBER, "期望 LSB 数字");
+
+    int msb = std::stoi(msbToken.value);
+    int lsb = msb;
+
+    if (check(TOKEN_COLON))
+    {
+        advance();  // 跳过 ':'
+        Token lsbToken = expect(TOKEN_NUMBER, "期望 LSB 数字");
+        lsb = std::stoi(lsbToken.value);
+    }
+
     expect(TOKEN_RBRACKET, "期望 ']' 结束位选择");
 
     auto bitSelectNode = createNode("bit_select", "");
-    bitSelectNode->msb = std::stoi(msbToken.value);
-    bitSelectNode->lsb = std::stoi(lsbToken.value);
+    bitSelectNode->msb = msb;
+    bitSelectNode->lsb = lsb;
     bitSelectNode->children.push_back(std::unique_ptr<ASTNode>(base));  // 转移所有权
     return bitSelectNode;
 }
@@ -696,4 +736,91 @@ std::unique_ptr<ASTNode> Parser::parseLhsExpression()
     }
 
     return lhsNode;
+}
+
+// ==================== 模块实例化解析 ====================
+// module_name inst_name (.port1(sig1), .port2(sig2));
+// 或 module_name inst_name (sig1, sig2);   (位置连接)
+
+std::unique_ptr<ASTNode> Parser::parseModuleInstantiation(const std::string& moduleName)
+{
+    // 消耗模块名（已由调用者提供）
+    // 消耗实例名
+    Token instName = expect(TOKEN_IDENTIFIER, "Expected instance name after module name");
+
+    auto instNode = createNode("module_inst", moduleName);
+    instNode->children.push_back(createNode("inst_name", instName.value));
+
+    expect(TOKEN_LPAREN, "Expected '(' in module instantiation");
+
+    // 解析端口连接
+    while (!check(TOKEN_RPAREN) && !check(TOKEN_EOF))
+    {
+        if (check(TOKEN_DOT))
+        {
+            // 命名连接: .portname(signal) 或 .portname(signal[msb:lsb])
+            advance();  // 跳过 '.'
+            Token portName = expect(TOKEN_IDENTIFIER, "Expected port name after '.'");
+            expect(TOKEN_LPAREN, "Expected '(' after port name");
+
+            // 解析信号（可能带位选择）
+            std::unique_ptr<ASTNode> sigNode;
+            if (check(TOKEN_NUMBER))
+            {
+                Token num = currentToken();
+                advance();
+                sigNode = createNode("number", num.value);
+            }
+            else
+            {
+                Token sigName = expect(TOKEN_IDENTIFIER, "Expected signal name");
+                sigNode = createNode("var", sigName.value);
+                // 检查位选择: sig[msb:lsb]
+                if (check(TOKEN_LBRACKET))
+                {
+                    sigNode = parseBitSelect(sigNode.release());
+                }
+            }
+            expect(TOKEN_RPAREN, "Expected ')' after signal name");
+
+            auto connNode = createNode("named_conn", portName.value);
+            connNode->children.push_back(std::move(sigNode));
+            instNode->children.push_back(std::move(connNode));
+        }
+        else if (check(TOKEN_NUMBER))
+        {
+            // 位置连接: 常量
+            Token num = currentToken();
+            advance();
+            auto connNode = createNode("pos_conn", "");
+            connNode->children.push_back(createNode("number", num.value));
+            instNode->children.push_back(std::move(connNode));
+        }
+        else if (check(TOKEN_IDENTIFIER))
+        {
+            // 位置连接: 信号名（可能带位选择）
+            Token sigName = currentToken();
+            advance();
+            auto sigNode = createNode("var", sigName.value);
+            if (check(TOKEN_LBRACKET))
+            {
+                sigNode = parseBitSelect(sigNode.release());
+            }
+            auto connNode = createNode("pos_conn", "");
+            connNode->children.push_back(std::move(sigNode));
+            instNode->children.push_back(std::move(connNode));
+        }
+        else
+        {
+            throw std::runtime_error("Parser Error: Unexpected token in port connection: " + currentToken().value);
+        }
+
+        if (!check(TOKEN_RPAREN))
+            expect(TOKEN_COMMA, "Expected ',' or ')' in port connections");
+    }
+
+    expect(TOKEN_RPAREN, "Expected ')' after port connections");
+    expect(TOKEN_SEMICOLON, "Expected ';' after module instantiation");
+
+    return instNode;
 }

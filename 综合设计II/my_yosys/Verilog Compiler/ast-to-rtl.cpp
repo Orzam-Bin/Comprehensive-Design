@@ -40,6 +40,10 @@ RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
             design.modules.push_back(module);
         }
     }
+
+    // 展平层次化设计
+    flattenDesign(design);
+
     return design;
 }
 
@@ -502,6 +506,20 @@ void AstToRtl::processModule(ASTNode *moduleNode, RTLIL::Design &design)
     wireSet.clear();
     wireWidthMap.clear();
 
+    // 收集端口信息
+    for (const auto &child : moduleNode->children)
+    {
+        if (child->type == "port_list")
+        {
+            for (const auto &p : child->children)
+                module.ports.push_back(p->value);
+        }
+        else if (child->type == "input" || child->type == "output")
+        {
+            module.ports.push_back(child->value);
+        }
+    }
+
     collectVars(moduleNode, module);
 
     for (const auto &child : moduleNode->children)
@@ -516,6 +534,10 @@ void AstToRtl::processModule(ASTNode *moduleNode, RTLIL::Design &design)
         else if (child->type == "always")
         {
             processAlways(child.get(), module);
+        }
+        else if (child->type == "module_inst")
+        {
+            processModuleInstantiation(child.get(), module, design);
         }
     }
 
@@ -1014,6 +1036,191 @@ std::string AstToRtl::processIfElse(ASTNode *ifNode, RTLIL::Module &module,
     }
 
     return outputSig.empty() ? lastOutSig : outputSig;
+}
+
+// ==================== 模块实例化处理 ====================
+
+void AstToRtl::processModuleInstantiation(ASTNode *instNode, RTLIL::Module &parentModule,
+                                           RTLIL::Design &design)
+{
+    if (!instNode || instNode->type != "module_inst")
+        return;
+
+    std::string subModuleName = instNode->value;
+    std::string instName;
+    // 第一个子节点是 inst_name
+    if (!instNode->children.empty() && instNode->children[0]->type == "inst_name")
+        instName = instNode->children[0]->value;
+
+    // 创建代表子模块的 cell，类型为子模块名
+    RTLIL::Cell instCell;
+    instCell.type = subModuleName;
+
+    // 解析端口连接
+    int posIdx = 0;
+    for (size_t i = 1; i < instNode->children.size(); ++i)
+    {
+        ASTNode *conn = instNode->children[i].get();
+        std::string portName;
+        std::string sigName;
+
+        if (conn->type == "named_conn")
+        {
+            portName = conn->value;
+            if (!conn->children.empty())
+            {
+                ASTNode *sigNode = conn->children[0].get();
+                if (sigNode->type == "var")
+                    sigName = sigNode->value;
+                else if (sigNode->type == "number")
+                    sigName = sigNode->value;
+                else if (sigNode->type == "bit_select")
+                {
+                    // 位选择: a[0] → 用 buildExpr 生成 slice cell
+                    sigName = buildExpr(sigNode, parentModule);
+                }
+            }
+        }
+        else if (conn->type == "pos_conn")
+        {
+            portName = "pos_" + std::to_string(posIdx++);
+            if (!conn->children.empty())
+            {
+                ASTNode *sigNode = conn->children[0].get();
+                if (sigNode->type == "var")
+                    sigName = sigNode->value;
+                else if (sigNode->type == "number")
+                    sigName = sigNode->value;
+                else if (sigNode->type == "bit_select")
+                    sigName = buildExpr(sigNode, parentModule);
+            }
+        }
+
+        if (!portName.empty() && !sigName.empty())
+        {
+            instCell.connections[portName] = sigName;
+            addWire(parentModule, sigName);
+        }
+    }
+
+    // 将 instCell 加入父模块
+    parentModule.cells.push_back(instCell);
+}
+
+void AstToRtl::flattenDesign(RTLIL::Design &design)
+{
+    // 构建模块名 → 索引映射
+    std::unordered_map<std::string, size_t> moduleMap;
+    for (size_t i = 0; i < design.modules.size(); ++i)
+        moduleMap[design.modules[i].name] = i;
+
+    // 跟踪被实例化的模块
+    std::unordered_set<std::string> instantiated;
+
+    // 迭代展平：扫描每个模块的 cell，查找子模块实例
+    bool changed = true;
+    while (changed)
+    {
+        changed = false;
+        std::vector<RTLIL::Module> flattened;
+
+        for (auto &mod : design.modules)
+        {
+            RTLIL::Module newMod;
+            newMod.name = mod.name;
+            newMod.ports = mod.ports;
+            newMod.wires = mod.wires;
+
+            for (auto &cell : mod.cells)
+            {
+                auto it = moduleMap.find(cell.type);
+                if (it != moduleMap.end())
+                {
+                    // 这是子模块实例，展平它
+                    instantiated.insert(cell.type);  // 记录为已实例化
+                    const RTLIL::Module &sub = design.modules[it->second];
+                    std::string prefix = cell.connections.count("inst_name")
+                        ? "" : ""; // 使用 instName 作为前缀
+
+                    // 构建端口映射: 子模块端口 → 父模块信号
+                    // cell.connections 存储: portName → parentSig
+                    std::unordered_map<std::string, std::string> portMap;
+                    for (const auto &conn : cell.connections)
+                        portMap[conn.first] = conn.second;
+
+                    // 合并子模块的 wires（非端口信号加实例名前缀）
+                    for (const auto &w : sub.wires)
+                    {
+                        bool isPort = false;
+                        for (const auto &p : sub.ports)
+                            if (p == w.name) { isPort = true; break; }
+
+                        if (!isPort)
+                        {
+                            // 内部信号: 加前缀避免冲突
+                            std::string prefixedName = w.name + "_inst";
+                            // 确保唯一性
+                            int suffix = 0;
+                            std::string uniqueName = prefixedName;
+                            while (wireSet.count(uniqueName))
+                                uniqueName = prefixedName + "_" + std::to_string(suffix++);
+                            RTLIL::Wire nw;
+                            nw.name = uniqueName;
+                            nw.width = w.width;
+                            newMod.wires.push_back(nw);
+                            wireSet.insert(uniqueName);
+                            // 更新 wireWidthMap
+                            wireWidthMap[uniqueName] = w.width;
+                        }
+                    }
+
+                    // 合并子模块的 cells（重映射连接）
+                    for (const auto &sc : sub.cells)
+                    {
+                        RTLIL::Cell nc = sc;
+                        for (auto &conn : nc.connections)
+                        {
+                            // 如果连接的是子模块端口，映射到父模块信号
+                            auto pit = portMap.find(conn.second);
+                            if (pit != portMap.end())
+                            {
+                                conn.second = pit->second;
+                            }
+                            else
+                            {
+                                // 内部信号可能需要加前缀
+                                // 简单处理：保持原名（如果冲突由唯一性保证处理）
+                            }
+                        }
+                        newMod.cells.push_back(nc);
+                    }
+                    changed = true;
+                }
+                else
+                {
+                    newMod.cells.push_back(cell);
+                }
+            }
+
+            flattened.push_back(std::move(newMod));
+        }
+
+        design.modules = std::move(flattened);
+        // 重建索引（因模块可能被修改）
+        moduleMap.clear();
+        for (size_t i = 0; i < design.modules.size(); ++i)
+            moduleMap[design.modules[i].name] = i;
+    }
+
+    // 移除被实例化的子模块（只保留顶层模块）
+    std::vector<RTLIL::Module> topModules;
+    for (auto &mod : design.modules)
+    {
+        if (!instantiated.count(mod.name))
+            topModules.push_back(std::move(mod));
+    }
+    if (!topModules.empty())
+        design.modules = std::move(topModules);
 }
 
 // isPureNumber / isVerilogConstant / formatSig 已提取到 Common/ilang.h

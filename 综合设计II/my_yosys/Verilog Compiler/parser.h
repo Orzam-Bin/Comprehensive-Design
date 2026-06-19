@@ -51,6 +51,9 @@ private:
     std::unique_ptr<ASTNode> parseBeginEnd();
     std::unique_ptr<ASTNode> parseLhsExpression();
 
+    // 模块实例化解析
+    std::unique_ptr<ASTNode> parseModuleInstantiation(const std::string& moduleName);
+
     // 创建节点返回 unique_ptr
     std::unique_ptr<ASTNode> createNode(const std::string& type, const std::string& value);
 

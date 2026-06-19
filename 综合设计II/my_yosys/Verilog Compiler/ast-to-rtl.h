@@ -29,6 +29,11 @@ private:
     void processAssign(ASTNode* assignNode, RTLIL::Module& module);
     void processAssignments(ASTNode* root, RTLIL::Module& module);
 
+    // 模块实例化处理
+    void processModuleInstantiation(ASTNode* instNode, RTLIL::Module& parentModule,
+                                     RTLIL::Design& design);
+    void flattenDesign(RTLIL::Design& design);
+
     // always 块处理
     void processAlways(ASTNode* alwaysNode, RTLIL::Module& module);
     std::string processIfElse(ASTNode* ifNode, RTLIL::Module& module,

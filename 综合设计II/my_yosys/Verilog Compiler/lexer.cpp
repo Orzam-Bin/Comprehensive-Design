@@ -281,6 +281,11 @@ Token Lexer::nextToken() {
         token = { TOKEN_AT, "@" };  // 事件控制符
         break;
     }
+    case '.': {
+        pos_++;
+        token = { TOKEN_DOT, "." };  // 端口连接符
+        break;
+    }
     case ':': {
         pos_++;
         token = { TOKEN_COLON, ":" };  // 冒号（位选择/范围）

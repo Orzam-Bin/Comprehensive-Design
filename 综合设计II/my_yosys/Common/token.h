@@ -69,6 +69,7 @@ enum TokenType {
 
       // 其他符号
     TOKEN_AT,
+    TOKEN_DOT,       // .
     TOKEN_WIRE,
     TOKEN_POSEDGE,
     TOKEN_NEGEDGE, 

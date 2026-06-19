@@ -29,6 +29,5 @@ private:
     void processAssign(ASTNode* assignNode, RTLIL::Module& module);
     void processAssignments(ASTNode* root, RTLIL::Module& module);
 
-    std::string formatSig(const std::string& sig);
-    bool isPureNumber(const std::string& str);
+    // formatSig / isPureNumber 已提取到 Common/ilang.h (RTLIL::formatIlangSig / RTLIL::isConstant)
 };

@@ -151,6 +151,7 @@
     <ClInclude Include="Command\context.h" />
     <ClInclude Include="Common\ast.h" />
     <ClInclude Include="Common\common.h" />
+    <ClInclude Include="Common\ilang.h" />
     <ClInclude Include="Common\rtlil.h" />
     <ClInclude Include="Common\token.h" />
     <ClInclude Include="Netlist Plotter\net.h" />

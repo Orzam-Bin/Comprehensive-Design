@@ -1,4 +1,5 @@
 #include "ast-to-rtl.h"
+#include "../Common/ilang.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cctype>
@@ -6,7 +7,7 @@
 #include <stdexcept>
 
 // 前向声明
-static bool isVerilogConstant(const std::string &s);
+// isVerilogConstant 已提取到 Common/ilang.h (RTLIL::isConstant)
 
 RTLIL::Design AstToRtl::convert(std::unique_ptr<ASTNode> root)
 {
@@ -66,14 +67,10 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
     std::string baseName = filename;
     size_t slashPos = baseName.find_last_of("/\\");
     if (slashPos != std::string::npos)
-    {
         baseName = baseName.substr(slashPos + 1);
-    }
     size_t dotPos = baseName.find_last_of('.');
     if (dotPos != std::string::npos)
-    {
         baseName = baseName.substr(0, dotPos);
-    }
 
     std::string outputPath = ilDir + "/" + baseName + ".il";
 
@@ -84,45 +81,7 @@ void AstToRtl::exportToIL(const RTLIL::Design &design, const std::string &filena
         return;
     }
 
-    file << "autoidx 1\n";
-
-    for (const auto &mod : design.modules)
-    {
-        file << "module \\" << mod.name << "\n";
-
-        for (const auto &wire : mod.wires)
-        {
-            file << "  wire width " << wire.width << " \\" << wire.name << "\n";
-        }
-
-        int cellCounter = 0;
-        for (const auto &cell : mod.cells)
-        {
-            std::string type = cell.type;
-            if (type == "assign")
-            {
-                type = "$_BUF_";
-            }
-            else if (type.empty() || type.front() != '$')
-            {
-                type = "$" + type;
-            }
-
-            file << "  cell " << type << " $my_cell_" << cellCounter++ << "\n";
-            for (const auto &param : cell.parameters)
-            {
-                file << "    parameter " << param.first << " " << param.second << "\n";
-            }
-            for (const auto &conn : cell.connections)
-            {
-                std::string port = (conn.first == "lhs") ? "\\Y" : (conn.first == "rhs" ? "\\A" : "\\" + conn.first);
-                file << "    connect " << port << " " << formatSig(conn.second) << "\n";
-            }
-            file << "  end\n";
-        }
-        file << "end\n";
-    }
-
+    RTLIL::writeDesignIlang(file, design);
     file.close();
     std::cout << "-> 成功生成 Yosys 兼容网表: " << outputPath << std::endl;
 }
@@ -174,7 +133,7 @@ int AstToRtl::parseConstWidth(const std::string &s) const
 
 int AstToRtl::getSigWidth(const std::string &sig) const
 {
-    if (isVerilogConstant(sig))
+    if (RTLIL::isConstant(sig))
         return parseConstWidth(sig);
     auto it = wireWidthMap.find(sig);
     if (it != wireWidthMap.end())
@@ -643,55 +602,5 @@ void AstToRtl::processAssignments(ASTNode *root, RTLIL::Module &module)
     }
 }
 
-bool AstToRtl::isPureNumber(const std::string &str)
-{
-    if (str.empty())
-        return false;
-    for (char c : str)
-    {
-        if (!std::isdigit(c))
-            return false;
-    }
-    return true;
-}
-
-static bool isVerilogConstant(const std::string &s)
-{
-    if (s.empty()) return false;
-    bool allDigits = true;
-    for (char c : s)
-        if (!std::isdigit(static_cast<unsigned char>(c))) { allDigits = false; break; }
-    if (allDigits) return true;
-    size_t q = s.find('\'');
-    if (q != std::string::npos && q > 0 && q + 2 < s.size())
-    {
-        for (size_t i = 0; i < q; i++)
-            if (!std::isdigit(static_cast<unsigned char>(s[i]))) return false;
-        char base = std::tolower(static_cast<unsigned char>(s[q + 1]));
-        if (base == 'b' || base == 'h' || base == 'd' || base == 'o')
-            return true;
-    }
-    return false;
-}
-
-std::string AstToRtl::formatSig(const std::string &sig)
-{
-    if (isVerilogConstant(sig))
-    {
-        if (sig == "0") return "1'0";
-        if (sig == "1") return "1'1";
-        // ILang 格式不需要基数符(b/h/d/o)，直接写 N'value
-        size_t q = sig.find('\'');
-        if (q != std::string::npos && q + 2 < sig.size())
-        {
-            std::string prefix = sig.substr(0, q);
-            char base = static_cast<char>(std::tolower(static_cast<unsigned char>(sig[q + 1])));
-            std::string val = sig.substr(q + 2);
-            if (base == 'b')
-                return prefix + "'" + val; // 二进制：8'b00001111 → 8'00001111
-            // 其他进制保持原样
-        }
-        return sig;
-    }
-    return "\\" + sig;
-}
+// isPureNumber / isVerilogConstant / formatSig 已提取到 Common/ilang.h
+// (RTLIL::isConstant / RTLIL::formatIlangSig)

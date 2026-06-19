@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "command.h"
 #include "context.h"
+#include "../Common/ilang.h"
 #include "../Verilog Compiler/compiler.h"
 #include "../Netlist Plotter/net.h"
 #include "../Yosys Optimization/opt.h"
@@ -136,6 +137,38 @@ struct ReadVerilogCommand : public Command
         DesignContext::instance().setDesign(d);
 
         std::cout << "读取成功: 源文件已解析并生成 RTLIL（已保存于上下文）\n";
+        std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
+    }
+
+    std::vector<std::string> getCompletions(const std::vector<std::string> &args) const override
+    {
+        if (args.size() == 2)
+            return getPathCompletions(args[1], false);
+        return {};
+    }
+};
+
+// read_il <file>
+struct ReadIlCommand : public Command
+{
+    const char *name() const override { return "read_il"; }
+    const char *help() const override { return "read_il <file>  -- 读取 Yosys ILang 格式文件，生成 RTLIL 并存入全局上下文"; }
+    void execute(const std::vector<std::string> &args) override
+    {
+        if (args.size() < 2)
+            throw std::runtime_error("Usage: read_il <file>");
+        std::string file = args[1];
+        std::ifstream ifs(file);
+        if (!ifs.is_open())
+            throw std::runtime_error("Cannot open file: " + file);
+
+        RTLIL::Design d = RTLIL::readDesignIlang(ifs);
+        ifs.close();
+
+        DesignContext::instance().setDesign(d);
+        DesignContext::instance().setSourceFile(file);
+
+        std::cout << "读取成功: ILang 文件已解析并生成 RTLIL（已保存于上下文）\n";
         std::cout << "提示: 使用 show_rtlil 查看结构，或使用 opt/write_il/write_dot 进行后续操作。\n";
     }
 
@@ -1754,6 +1787,7 @@ struct OptDiffCommand : public Command
 void registerBuiltinCommands()
 {
     CommandRegistry::instance().registerCommand(std::make_unique<ReadVerilogCommand>());
+    CommandRegistry::instance().registerCommand(std::make_unique<ReadIlCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<ShowRtlilCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<OptCommand>());
     CommandRegistry::instance().registerCommand(std::make_unique<WriteIlCommand>());

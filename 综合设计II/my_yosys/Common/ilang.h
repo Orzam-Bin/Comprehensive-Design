@@ -1,6 +1,8 @@
 #pragma once
 #include "rtlil.h"
 #include <ostream>
+#include <istream>
+#include <sstream>
 #include <string>
 #include <cctype>
 
@@ -83,6 +85,113 @@ inline void writeDesignIlang(std::ostream &os, const Design &design)
         }
         os << "end\n\n";
     }
+}
+
+// 从 ILang 格式的 istream 读取 Design
+// 支持 cell/connect/parameter 语句, 处理 \ 转义信号名
+inline Design readDesignIlang(std::istream &is)
+{
+    Design design;
+    std::string line;
+    Module *currentModule = nullptr;
+    Cell *currentCell = nullptr;
+
+    auto stripBackslash = [](const std::string &s) -> std::string {
+        if (!s.empty() && s[0] == '\\') return s.substr(1);
+        return s;
+    };
+
+    while (std::getline(is, line))
+    {
+        // 去除行首空白
+        size_t first = line.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) continue;
+        std::string trimmed = line.substr(first);
+
+        std::istringstream iss(trimmed);
+        std::string token;
+        iss >> token;
+
+        if (token == "autoidx")
+        {
+            continue;  // 跳过
+        }
+        else if (token == "module")
+        {
+            std::string modName;
+            iss >> modName;
+            modName = stripBackslash(modName);
+            Module mod;
+            mod.name = modName;
+            design.modules.push_back(std::move(mod));
+            currentModule = &design.modules.back();
+            currentCell = nullptr;
+        }
+        else if (token == "wire")
+        {
+            std::string widthStr, sigName;
+            iss >> widthStr;     // "width"
+            iss >> widthStr;     // 实际位宽值
+            iss >> sigName;
+            if (currentModule)
+            {
+                Wire w;
+                w.name = stripBackslash(sigName);
+                w.width = std::stoi(widthStr);
+                currentModule->wires.push_back(w);
+            }
+        }
+        else if (token == "cell")
+        {
+            std::string cellType, cellName;
+            iss >> cellType >> cellName;
+            if (currentModule)
+            {
+                Cell c;
+                c.type = cellType;  // 保留 $ 前缀
+                currentModule->cells.push_back(std::move(c));
+                currentCell = &currentModule->cells.back();
+            }
+        }
+        else if (token == "parameter")
+        {
+            std::string key, val;
+            iss >> key >> val;
+            if (currentCell)
+            {
+                currentCell->parameters[key] = val;
+            }
+        }
+        else if (token == "connect")
+        {
+            std::string port, sig;
+            iss >> port >> sig;
+            port = stripBackslash(port);
+            sig = stripBackslash(sig);
+            if (currentCell)
+            {
+                currentCell->connections[port] = sig;
+            }
+            else if (currentModule)
+            {
+                // 模块级 connect → assign cell
+                Cell assignCell;
+                assignCell.type = "assign";
+                assignCell.connections["lhs"] = port;
+                assignCell.connections["rhs"] = sig;
+                currentModule->cells.push_back(std::move(assignCell));
+            }
+        }
+        else if (token == "end")
+        {
+            if (currentCell)
+                currentCell = nullptr;
+            else
+                currentModule = nullptr;
+        }
+    }
+
+    return design;
 }
 
 } // namespace RTLIL

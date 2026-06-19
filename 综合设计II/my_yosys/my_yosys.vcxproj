@@ -202,6 +202,8 @@
     <None Include="Test\sequential\mux_always.v" />
     <None Include="Test\instantiation\simple_inst.v" />
     <None Include="Test\instantiation\hier_add.v" />
+    <None Include="Test\ilang\basic.il" />
+    <None Include="Test\ilang\mux.il" />
     <None Include="Test\README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -186,6 +186,10 @@ void CommonSubexpressionElimination::optimize(RTLIL::Design &design)
         {
             const RTLIL::Cell &cell = module.cells[i];
 
+            // 跳过状态单元: $dff 不可被 CSE 合并（状态不同）
+            if (stripCellTypePrefix(cell.type) == "dff")
+                continue;
+
             // 跳过无法安全消除的单元：没有输出端口则不处理
             std::string outSig = getCellOutputSignal(cell);
             if (outSig.empty())

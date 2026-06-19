@@ -58,6 +58,9 @@
     <Filter Include="资源文件\Test\script">
       <UniqueIdentifier>{55555555-5555-5555-5555-555555555555}</UniqueIdentifier>
     </Filter>
+    <Filter Include="资源文件\Test\sequential">
+      <UniqueIdentifier>{66666666-6666-6666-6666-666666666666}</UniqueIdentifier>
+    </Filter>
     <Filter Include="头文件\Command">
       <UniqueIdentifier>{f4a547a9-e031-408a-933c-2cb652888c56}</UniqueIdentifier>
     </Filter>
@@ -243,6 +246,18 @@
     </None>
     <None Include="Test\script\run_all.txt">
       <Filter>资源文件\Test\script</Filter>
+    </None>
+    <None Include="Test\sequential\dff_simple.v">
+      <Filter>资源文件\Test\sequential</Filter>
+    </None>
+    <None Include="Test\sequential\dff_async.v">
+      <Filter>资源文件\Test\sequential</Filter>
+    </None>
+    <None Include="Test\sequential\latch.v">
+      <Filter>资源文件\Test\sequential</Filter>
+    </None>
+    <None Include="Test\sequential\mux_always.v">
+      <Filter>资源文件\Test\sequential</Filter>
     </None>
     <None Include="Test\README.md">
       <Filter>资源文件\Test</Filter>

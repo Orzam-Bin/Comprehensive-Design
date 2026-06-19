@@ -1,2 +1,23 @@
-# Ignore generation results directory
+# 生成结果目录
 Output/
+
+# Visual Studio 构建产物
+x64/
+Win32/
+Debug/
+Release/
+*.exe
+*.ilk
+*.pdb
+*.obj
+*.idb
+*.recipe
+*.log
+*.tlog/
+*.lastbuildstate
+*.FileListAbsolute.txt
+*.Build.CppClean.log
+
+# Visual Studio 用户配置
+*.user
+.vs/

@@ -99,7 +99,12 @@ std::unique_ptr<ASTNode> Parser::parseModule() {
         }
         else if (check(TOKEN_OUTPUT)) {
             advance();
-            auto outputNodes = parsePortList(TOKEN_OUTPUT);
+            // 处理 output reg name; 语法
+            TokenType actualType = TOKEN_OUTPUT;
+            if (check(TOKEN_REG)) {
+                advance();  // 消耗 reg（output reg 视为 output）
+            }
+            auto outputNodes = parsePortList(actualType);
             for (auto& node : outputNodes) {
                 moduleNode->children.push_back(std::move(node));
             }
@@ -114,6 +119,9 @@ std::unique_ptr<ASTNode> Parser::parseModule() {
         }
         else if (check(TOKEN_ASSIGN)) {
             moduleNode->children.push_back(parseAssignStatement());
+        }
+        else if (check(TOKEN_ALWAYS)) {
+            moduleNode->children.push_back(parseAlwaysBlock());
         }
         else {
             throw std::runtime_error("Parser Error: Unexpected token in module body: " + currentToken().value);
@@ -502,4 +510,190 @@ std::unique_ptr<ASTNode> Parser::parseConcatenation() {
         concatNode->children.push_back(std::move(elem));
     }
     return concatNode;
+}
+
+// ==================== always 块解析 ====================
+
+std::unique_ptr<ASTNode> Parser::parseAlwaysBlock()
+{
+    expect(TOKEN_ALWAYS, "Expected 'always'");
+    expect(TOKEN_AT, "Expected '@' after always");
+
+    // 解析敏感列表: @(posedge clk) 或 @(*) 或 @(posedge clk or negedge rst)
+    std::string sensType = "combinational";  // 默认组合逻辑
+    std::unique_ptr<ASTNode> sensitivityNode;
+
+    if (check(TOKEN_LPAREN))
+    {
+        advance(); // 跳过 '('
+        if (check(TOKEN_MUL))
+        {
+            // always @(*)
+            advance();
+            sensType = "combinational";
+        }
+        else
+        {
+            // 边沿敏感: always @(posedge clk or negedge rst)
+            sensitivityNode = createNode("sensitivity", "");
+            bool hasEdge = false;
+            while (!check(TOKEN_RPAREN) && !check(TOKEN_EOF))
+            {
+                Token edgeToken;
+                if (check(TOKEN_POSEDGE))
+                {
+                    edgeToken = currentToken();
+                    advance();
+                    sensType = "posedge";
+                    hasEdge = true;
+                }
+                else if (check(TOKEN_NEGEDGE))
+                {
+                    edgeToken = currentToken();
+                    advance();
+                    sensType = "negedge";
+                    hasEdge = true;
+                }
+                else
+                {
+                    // 纯信号名（组合逻辑敏感）
+                    edgeToken.value = "level";
+                }
+
+                Token sigToken = expect(TOKEN_IDENTIFIER, "Expected signal in sensitivity list");
+                auto edgeNode = createNode("sens_edge", edgeToken.value);
+                edgeNode->children.push_back(createNode("var", sigToken.value));
+                sensitivityNode->children.push_back(std::move(edgeNode));
+
+                if (check(TOKEN_OR))
+                    advance();  // 跳过 'or' 关键字
+            }
+            if (!hasEdge)
+                sensType = "combinational";
+        }
+        expect(TOKEN_RPAREN, "Expected ')' after sensitivity list");
+    }
+
+    auto alwaysNode = createNode("always", sensType);
+    if (sensitivityNode)
+        alwaysNode->children.push_back(std::move(sensitivityNode));
+
+    // 解析 always 体（begin-end 块或单条语句）
+    alwaysNode->children.push_back(parseStatement());
+
+    return alwaysNode;
+}
+
+std::unique_ptr<ASTNode> Parser::parseSensitivityList()
+{
+    // 由 parseAlwaysBlock 内联处理，此函数保留供将来扩展
+    return nullptr;
+}
+
+std::unique_ptr<ASTNode> Parser::parseStatement()
+{
+    // always 体中的一条语句：可以是 if / begin-end / 赋值
+    if (check(TOKEN_IF))
+    {
+        return parseIfElse();
+    }
+    else if (check(TOKEN_BEGIN))
+    {
+        return parseBeginEnd();
+    }
+    else if (check(TOKEN_IDENTIFIER))
+    {
+        // 赋值语句 (阻塞 = 或非阻塞 <=)
+        auto lhs = parseLhsExpression();
+
+        if (check(TOKEN_EQ))
+        {
+            // 阻塞赋值
+            advance();
+            auto rhs = parseExpression();
+            expect(TOKEN_SEMICOLON, "Expected ';' after blocking assignment");
+
+            auto assignNode = createNode("blocking_assign", lhs->value);
+            assignNode->children.push_back(std::move(rhs));
+            // 传递位选信息
+            assignNode->msb = lhs->msb;
+            assignNode->lsb = lhs->lsb;
+            return assignNode;
+        }
+        else if (check(TOKEN_LE))
+        {
+            // 非阻塞赋值 <= (在语句上下文而非表达式上下文中)
+            advance();
+            auto rhs = parseExpression();
+            expect(TOKEN_SEMICOLON, "Expected ';' after non-blocking assignment");
+
+            auto assignNode = createNode("nonblocking_assign", lhs->value);
+            assignNode->children.push_back(std::move(rhs));
+            assignNode->msb = lhs->msb;
+            assignNode->lsb = lhs->lsb;
+            return assignNode;
+        }
+        else
+        {
+            throw std::runtime_error("Parser Error: Expected '=' or '<=' after identifier in statement, got: " + currentToken().value);
+        }
+    }
+    else
+    {
+        throw std::runtime_error("Parser Error: Unexpected token in statement: " + currentToken().value);
+    }
+}
+
+std::unique_ptr<ASTNode> Parser::parseIfElse()
+{
+    expect(TOKEN_IF, "Expected 'if'");
+    expect(TOKEN_LPAREN, "Expected '(' after 'if'");
+    auto condition = parseExpression();
+    expect(TOKEN_RPAREN, "Expected ')' after if condition");
+
+    auto trueStmt = parseStatement();
+
+    auto ifNode = createNode("if", "");
+    ifNode->children.push_back(std::move(condition));
+    ifNode->children.push_back(std::move(trueStmt));
+
+    // 可选的 else 分支
+    if (check(TOKEN_ELSE))
+    {
+        advance();
+        auto falseStmt = parseStatement();
+        ifNode->children.push_back(std::move(falseStmt));
+    }
+
+    return ifNode;
+}
+
+std::unique_ptr<ASTNode> Parser::parseBeginEnd()
+{
+    expect(TOKEN_BEGIN, "Expected 'begin'");
+
+    auto blockNode = createNode("begin_end", "");
+
+    while (!check(TOKEN_END) && !check(TOKEN_EOF))
+    {
+        blockNode->children.push_back(parseStatement());
+    }
+
+    expect(TOKEN_END, "Expected 'end'");
+    return blockNode;
+}
+
+std::unique_ptr<ASTNode> Parser::parseLhsExpression()
+{
+    // 解析赋值左侧：变量名 或 变量名[msb:lsb]
+    Token ident = expect(TOKEN_IDENTIFIER, "Expected identifier on LHS");
+    auto lhsNode = createNode("var", ident.value);
+
+    if (check(TOKEN_LBRACKET))
+    {
+        // 位选择赋值: q[3:0] <= ...
+        return parseBitSelect(lhsNode.release());
+    }
+
+    return lhsNode;
 }

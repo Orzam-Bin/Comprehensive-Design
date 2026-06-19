@@ -1,6 +1,8 @@
 #include "ast-to-rtl.h"
 #include "../Common/ilang.h"
 #include <unordered_map>
+#include <unordered_set>
+#include <functional>
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -511,6 +513,10 @@ void AstToRtl::processModule(ASTNode *moduleNode, RTLIL::Design &design)
         {
             processAssign(child.get(), module);
         }
+        else if (child->type == "always")
+        {
+            processAlways(child.get(), module);
+        }
     }
 
     design.modules.push_back(module);
@@ -600,6 +606,414 @@ void AstToRtl::processAssignments(ASTNode *root, RTLIL::Module &module)
             processAssign(child.get(), module);
         }
     }
+}
+
+// ==================== always 块处理 ====================
+
+void AstToRtl::processAlways(ASTNode *alwaysNode, RTLIL::Module &module)
+{
+    if (!alwaysNode || alwaysNode->type != "always")
+        return;
+
+    std::string sensType = alwaysNode->value;  // "posedge", "negedge", "combinational"
+    bool isSequential = (sensType == "posedge" || sensType == "negedge");
+
+    // 提取时钟信号名
+    std::string clkSig;
+    if (isSequential)
+    {
+        // 敏感列表在第一个子节点
+        if (!alwaysNode->children.empty() && alwaysNode->children[0]->type == "sensitivity")
+        {
+            auto sensNode = alwaysNode->children[0].get();
+            if (!sensNode->children.empty())
+            {
+                // 取第一个 sens_edge 子节点的信号名作为时钟
+                auto edgeNode = sensNode->children[0].get();
+                if (!edgeNode->children.empty())
+                    clkSig = edgeNode->children[0]->value;
+                // 确认边沿方向
+                sensType = edgeNode->value;  // "posedge" / "negedge"
+            }
+        }
+        addWire(module, clkSig);
+    }
+
+    // body 是最后一个子节点（跳过 sensitivity）
+    ASTNode *body = alwaysNode->children.back().get();
+
+    if (isSequential)
+    {
+        bool posedge = (sensType != "negedge");
+        processBeginEnd(body, clkSig, true, module);
+    }
+    else
+    {
+        // 组合逻辑 always @(*)
+        processBeginEnd(body, "", false, module);
+    }
+}
+
+// 收集 if-else 树中所有被赋值的变量名 (前置声明)
+namespace {
+    std::unordered_set<std::string> collectIfTargets(ASTNode *node);
+}
+
+void AstToRtl::processBeginEnd(ASTNode *node, const std::string &clk,
+                                bool isSequential, RTLIL::Module &module)
+{
+    if (!node)
+        return;
+
+    if (node->type == "begin_end")
+    {
+        for (const auto &stmt : node->children)
+        {
+            processBeginEnd(stmt.get(), clk, isSequential, module);
+        }
+    }
+    else if (node->type == "if")
+    {
+        if (isSequential)
+        {
+            // 时序 if-else: 构建 mux 链作为 D 输入，然后创建 $dff
+            // 收集所有被赋值的变量
+            std::unordered_set<std::string> targets = collectIfTargets(node);
+            for (const auto &target : targets)
+            {
+                std::string dSignal = buildConditionalD(node, target, module);
+                if (!dSignal.empty())
+                {
+                    addWire(module, target);
+                    int tW = getSigWidth(target);
+                    int dW = getSigWidth(dSignal);
+                    int w = std::max(tW, dW);
+
+                    RTLIL::Cell dffCell;
+                    dffCell.type = "$dff";
+                    dffCell.connections["D"] = dSignal;
+                    dffCell.connections["Q"] = target;
+                    dffCell.connections["CLK"] = clk;
+                    dffCell.parameters["WIDTH"] = std::to_string(w);
+                    module.cells.push_back(dffCell);
+                }
+            }
+        }
+        else
+        {
+            // 组合 if-else: 构建 $mux 链
+            processIfElse(node, module, "");
+        }
+    }
+    else if (node->type == "blocking_assign" || node->type == "nonblocking_assign")
+    {
+        if (isSequential)
+        {
+            processSequentialAssign(node, clk, true, module);
+        }
+        else
+        {
+            // 组合逻辑阻塞赋值: 等同于 assign
+            std::string lhsName = node->value;
+            addWire(module, lhsName);
+            int lhsW = 1;
+            if (node->msb >= 0 && node->lsb >= 0)
+                lhsW = node->msb - node->lsb + 1;
+
+            std::string rhsSignal = buildExpr(node->children[0].get(), module);
+            if (rhsSignal.empty())
+                return;
+
+            int rhsW = getSigWidth(rhsSignal);
+            int targetW = std::max(lhsW, rhsW);
+
+            wireWidthMap[lhsName] = targetW;
+            for (auto &w : module.wires)
+                if (w.name == lhsName)
+                    w.width = targetW;
+
+            RTLIL::Cell assignCell;
+            assignCell.type = "assign";
+            assignCell.connections["lhs"] = lhsName;
+            assignCell.connections["rhs"] = rhsSignal;
+            assignCell.parameters["Y_WIDTH"] = std::to_string(targetW);
+            assignCell.parameters["A_WIDTH"] = std::to_string(targetW);
+            assignCell.parameters["A_SIGNED"] = "0";
+            module.cells.push_back(assignCell);
+        }
+    }
+    else
+    {
+        // 未知语句类型，忽略（可能为空等）
+    }
+}
+
+// 收集 if-else 树中所有被赋值的变量名 (静态辅助函数)
+namespace {
+    std::unordered_set<std::string> collectIfTargets(ASTNode *node)
+    {
+        std::unordered_set<std::string> targets;
+        if (!node) return targets;
+
+        if (node->type == "blocking_assign" || node->type == "nonblocking_assign")
+        {
+            targets.insert(node->value);
+        }
+        else if (node->type == "if" || node->type == "begin_end")
+        {
+            for (const auto &child : node->children)
+            {
+                auto childTargets = collectIfTargets(child.get());
+                targets.insert(childTargets.begin(), childTargets.end());
+            }
+        }
+        return targets;
+    }
+}
+
+// 为时序 if-else 构建 D 输入信号: 按目标变量生成 mux 链
+std::string AstToRtl::buildConditionalD(ASTNode *node, const std::string &target,
+                                         RTLIL::Module &module)
+{
+    if (!node) return "";
+
+    if (node->type == "if")
+    {
+        // 构建条件信号
+        ASTNode *condNode = node->children[0].get();
+        std::string condSig = buildExpr(condNode, module);
+        if (condSig.empty()) return "";
+
+        // 从 true/false 分支中找出 target 的赋值（使用 std::function 支持递归）
+        std::function<std::string(ASTNode*)> findAssign;
+        findAssign = [&](ASTNode *branch) -> std::string {
+            if (!branch) return "";
+            if (branch->type == "blocking_assign" || branch->type == "nonblocking_assign")
+            {
+                if (branch->value == target)
+                    return buildExpr(branch->children[0].get(), module);
+                return "";
+            }
+            else if (branch->type == "begin_end")
+            {
+                for (const auto &s : branch->children)
+                {
+                    std::string r = findAssign(s.get());
+                    if (!r.empty()) return r;
+                }
+            }
+            else if (branch->type == "if")
+            {
+                // 嵌套 if: 对 target 递归构建
+                return buildConditionalD(branch, target, module);
+            }
+            return "";
+        };
+
+        std::string trueVal = findAssign(node->children[1].get());
+        std::string falseVal = (node->children.size() >= 3)
+                                ? findAssign(node->children[2].get()) : target;
+
+        if (trueVal.empty()) trueVal = target; // 未赋值则保持原值
+
+        addWire(module, target);
+        int tW = getSigWidth(trueVal);
+        int fW = getSigWidth(falseVal);
+
+        RTLIL::Cell muxCell;
+        muxCell.type = "$mux";
+        muxCell.connections["S"] = condSig;
+        muxCell.connections["A"] = falseVal;  // S=0 → false
+        muxCell.connections["B"] = trueVal;   // S=1 → true
+        muxCell.parameters["WIDTH"] = std::to_string(getSigWidth(condSig));
+        muxCell.parameters["A_WIDTH"] = std::to_string(fW);
+        muxCell.parameters["B_WIDTH"] = std::to_string(tW);
+        int yWidth = std::max(tW, fW);
+        muxCell.parameters["Y_WIDTH"] = std::to_string(yWidth);
+        std::string outSig = genTemp();
+        muxCell.connections["Y"] = outSig;
+        module.cells.push_back(muxCell);
+        addWire(module, outSig, yWidth);
+
+        return outSig;
+    }
+    else if (node->type == "begin_end")
+    {
+        std::string lastSig;
+        for (const auto &child : node->children)
+        {
+            std::string sig = buildConditionalD(child.get(), target, module);
+            if (!sig.empty()) lastSig = sig;
+        }
+        return lastSig;
+    }
+
+    return "";
+}
+
+void AstToRtl::processSequentialAssign(ASTNode *assignNode, const std::string &clk,
+                                        bool posedge, RTLIL::Module &module)
+{
+    if (!assignNode)
+        return;
+
+    std::string lhsName = assignNode->value;
+    int lhsW = 1;
+    if (assignNode->msb >= 0 && assignNode->lsb >= 0)
+        lhsW = assignNode->msb - assignNode->lsb + 1;
+
+    addWire(module, lhsName, lhsW);
+
+    // 解析 RHS 表达式
+    std::string rhsSignal;
+    if (!assignNode->children.empty())
+    {
+        rhsSignal = buildExpr(assignNode->children[0].get(), module);
+    }
+    if (rhsSignal.empty())
+        return;
+
+    int rhsW = getSigWidth(rhsSignal);
+    int targetW = std::max(lhsW, rhsW);
+
+    wireWidthMap[lhsName] = targetW;
+    for (auto &w : module.wires)
+        if (w.name == lhsName)
+            w.width = targetW;
+
+    // 创建 $dff cell
+    RTLIL::Cell dffCell;
+    dffCell.type = "$dff";
+    dffCell.connections["D"] = rhsSignal;
+    dffCell.connections["Q"] = lhsName;
+    dffCell.connections["CLK"] = clk;
+    dffCell.parameters["WIDTH"] = std::to_string(targetW);
+    module.cells.push_back(dffCell);
+}
+
+std::string AstToRtl::processIfElse(ASTNode *ifNode, RTLIL::Module &module,
+                                     const std::string &outputSig)
+{
+    if (!ifNode || ifNode->type != "if" || ifNode->children.size() < 2)
+        return "";
+
+    // 构建条件表达式
+    ASTNode *condNode = ifNode->children[0].get();
+    std::string condSig = buildExpr(condNode, module);
+    if (condSig.empty())
+        return "";
+
+    // 收集 true 分支中赋值的 (lhs, rhs_sig) 对
+    std::unordered_map<std::string, std::string> trueAssigns;
+    std::unordered_map<std::string, int> trueWidths;
+    ASTNode *trueStmt = ifNode->children[1].get();
+    if (trueStmt->type == "blocking_assign" || trueStmt->type == "nonblocking_assign")
+    {
+        std::string lhs = trueStmt->value;
+        std::string rhs = buildExpr(trueStmt->children[0].get(), module);
+        trueAssigns[lhs] = rhs;
+        int w = 1;
+        if (trueStmt->msb >= 0 && trueStmt->lsb >= 0)
+            w = trueStmt->msb - trueStmt->lsb + 1;
+        trueWidths[lhs] = w;
+    }
+    else if (trueStmt->type == "begin_end")
+    {
+        for (const auto &s : trueStmt->children)
+        {
+            if (s->type == "blocking_assign" || s->type == "nonblocking_assign")
+            {
+                std::string lhs = s->value;
+                std::string rhs = buildExpr(s->children[0].get(), module);
+                trueAssigns[lhs] = rhs;
+                int w = 1;
+                if (s->msb >= 0 && s->lsb >= 0)
+                    w = s->msb - s->lsb + 1;
+                trueWidths[lhs] = w;
+            }
+        }
+    }
+
+    // 收集 false/else 分支中的赋值
+    std::unordered_map<std::string, std::string> falseAssigns;
+    std::unordered_map<std::string, int> falseWidths;
+    ASTNode *falseStmt = (ifNode->children.size() >= 3) ? ifNode->children[2].get() : nullptr;
+    if (falseStmt)
+    {
+        if (falseStmt->type == "blocking_assign" || falseStmt->type == "nonblocking_assign")
+        {
+            std::string lhs = falseStmt->value;
+            std::string rhs = buildExpr(falseStmt->children[0].get(), module);
+            falseAssigns[lhs] = rhs;
+            int w = 1;
+            if (falseStmt->msb >= 0 && falseStmt->lsb >= 0)
+                w = falseStmt->msb - falseStmt->lsb + 1;
+            falseWidths[lhs] = w;
+        }
+        else if (falseStmt->type == "begin_end")
+        {
+            for (const auto &s : falseStmt->children)
+            {
+                if (s->type == "blocking_assign" || s->type == "nonblocking_assign")
+                {
+                    std::string lhs = s->value;
+                    std::string rhs = buildExpr(s->children[0].get(), module);
+                    falseAssigns[lhs] = rhs;
+                    int w = 1;
+                    if (s->msb >= 0 && s->lsb >= 0)
+                        w = s->msb - s->lsb + 1;
+                    falseWidths[lhs] = w;
+                }
+            }
+        }
+    }
+
+    // 为每个被赋值的变量生成 $mux
+    std::string lastOutSig;
+    std::unordered_set<std::string> allTargets;
+    for (const auto &p : trueAssigns) allTargets.insert(p.first);
+    for (const auto &p : falseAssigns) allTargets.insert(p.first);
+
+    for (const auto &target : allTargets)
+    {
+        std::string trueVal = trueAssigns.count(target) ? trueAssigns[target] : target;
+        std::string falseVal = falseAssigns.count(target) ? falseAssigns[target] : target;
+
+        int tW = trueWidths.count(target) ? trueWidths[target] : getSigWidth(trueVal);
+        int fW = falseWidths.count(target) ? falseWidths[target] : getSigWidth(falseVal);
+
+        addWire(module, target);
+
+        RTLIL::Cell muxCell;
+        muxCell.type = "$mux";
+        muxCell.connections["S"] = condSig;
+        muxCell.connections["A"] = falseVal;  // S=0 时选 false
+        muxCell.connections["B"] = trueVal;   // S=1 时选 true
+        muxCell.parameters["WIDTH"] = std::to_string(getSigWidth(condSig));
+        muxCell.parameters["A_WIDTH"] = std::to_string(fW);
+        muxCell.parameters["B_WIDTH"] = std::to_string(tW);
+        int yWidth = std::max(tW, fW);
+        muxCell.parameters["Y_WIDTH"] = std::to_string(yWidth);
+
+        std::string outSig = genTemp();
+        muxCell.connections["Y"] = outSig;
+        module.cells.push_back(muxCell);
+        addWire(module, outSig, yWidth);
+
+        // 将 mux 输出连接到目标变量
+        RTLIL::Cell assignCell;
+        assignCell.type = "assign";
+        assignCell.connections["lhs"] = target;
+        assignCell.connections["rhs"] = outSig;
+        assignCell.parameters["Y_WIDTH"] = std::to_string(yWidth);
+        assignCell.parameters["A_WIDTH"] = std::to_string(yWidth);
+        assignCell.parameters["A_SIGNED"] = "0";
+        module.cells.push_back(assignCell);
+
+        lastOutSig = outSig;
+    }
+
+    return outputSig.empty() ? lastOutSig : outputSig;
 }
 
 // isPureNumber / isVerilogConstant / formatSig 已提取到 Common/ilang.h

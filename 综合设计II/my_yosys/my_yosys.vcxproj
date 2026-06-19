@@ -196,6 +196,10 @@
     <None Include="Test\circuit\wreduce.v" />
     <None Include="Test\script\run_all.sh" />
     <None Include="Test\script\run_all.txt" />
+    <None Include="Test\sequential\dff_simple.v" />
+    <None Include="Test\sequential\dff_async.v" />
+    <None Include="Test\sequential\latch.v" />
+    <None Include="Test\sequential\mux_always.v" />
     <None Include="Test\README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

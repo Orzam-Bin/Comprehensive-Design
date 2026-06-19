@@ -29,5 +29,18 @@ private:
     void processAssign(ASTNode* assignNode, RTLIL::Module& module);
     void processAssignments(ASTNode* root, RTLIL::Module& module);
 
+    // always 块处理
+    void processAlways(ASTNode* alwaysNode, RTLIL::Module& module);
+    std::string processIfElse(ASTNode* ifNode, RTLIL::Module& module,
+                               const std::string& outputSig = "");
+    void processSequentialAssign(ASTNode* assignNode, const std::string& clk,
+                                  bool posedge, RTLIL::Module& module);
+    void processBeginEnd(ASTNode* beginEndNode, const std::string& clk,
+                          bool isSequential, RTLIL::Module& module);
+
+    // 时序 if-else 辅助方法
+    std::string buildConditionalD(ASTNode* node, const std::string& target,
+                                   RTLIL::Module& module);
+
     // formatSig / isPureNumber 已提取到 Common/ilang.h (RTLIL::formatIlangSig / RTLIL::isConstant)
 };

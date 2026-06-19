@@ -43,6 +43,14 @@ private:
     std::unique_ptr<ASTNode> parseBitSelect(ASTNode* base);
     std::unique_ptr<ASTNode> parseConcatenation();
 
+    // always 块解析
+    std::unique_ptr<ASTNode> parseAlwaysBlock();
+    std::unique_ptr<ASTNode> parseSensitivityList();
+    std::unique_ptr<ASTNode> parseStatement();
+    std::unique_ptr<ASTNode> parseIfElse();
+    std::unique_ptr<ASTNode> parseBeginEnd();
+    std::unique_ptr<ASTNode> parseLhsExpression();
+
     // 创建节点返回 unique_ptr
     std::unique_ptr<ASTNode> createNode(const std::string& type, const std::string& value);
 

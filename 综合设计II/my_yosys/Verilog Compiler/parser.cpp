@@ -357,6 +357,21 @@ std::unique_ptr<ASTNode> Parser::parseUnaryExpression() {
         return xorNode;
     }
 
+    // 一元负号：-expr → neg
+    if (check(TOKEN_MINUS)) {
+        advance();
+        auto operand = parseUnaryExpression();
+        auto negNode = createNode("op", "neg");
+        negNode->children.push_back(std::move(operand));
+        return negNode;
+    }
+
+    // 一元正号：+expr → expr（恒等，直接跳过）
+    if (check(TOKEN_PLUS)) {
+        advance();
+        return parseUnaryExpression();
+    }
+
     return parsePrimaryExpression();
 }
 

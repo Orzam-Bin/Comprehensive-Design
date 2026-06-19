@@ -246,6 +246,16 @@ std::string AstToRtl::buildExpr(ASTNode *node, RTLIL::Module &module)
                 cell.connections["A"] = operands[0];
             }
         }
+        else if (op == "neg")
+        {
+            // 一元负号：实现为 0 - operand
+            cell.type = "$sub";
+            cell.connections["A"] = "0";
+            if (operands.size() >= 1)
+            {
+                cell.connections["B"] = operands[0];
+            }
+        }
         else if (op == "+")
         {
             cell.type = "$add";

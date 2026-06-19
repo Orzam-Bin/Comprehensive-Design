@@ -467,16 +467,6 @@ void processCommand(const std::string &verilogFile, const std::string &mode, boo
     }
 }
 
-void parseAndExecuteCommand(std::string userInputLine, bool isScriptMode = false)
-{
-    // 原有批处理/单文件解析逻辑保持不变（用于兼容旧脚本）
-    // 省略：与原文件相同（未修改）
-    // 为简洁，这里直接调用原有实现体（文件中已有）
-    // Note: 本函数在本修改中未改动，保留原实现。
-    // 请保留原文件中 parseAndExecuteCommand 的实现体。
-    return;
-}
-
 void runInteractiveShell()
 {
     printHelp();

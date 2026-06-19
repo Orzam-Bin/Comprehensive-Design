@@ -169,7 +169,6 @@ namespace
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<ConstantFolding>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<MuxTreeOptimization>());
             NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<PatternMatching>());
-            NetlistOptimizerManager::instance().registerOptimizer(std::make_unique<DeadCodeElimination>());
         }
     } registrar;
 }

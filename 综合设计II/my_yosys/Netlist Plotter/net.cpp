@@ -587,8 +587,33 @@ void NetPlotter::exportToDotDiff(const RTLIL::Design& before, const RTLIL::Desig
             << "\", color=" << color << ", style=" << style << ", fontcolor=" << color << "];\n";
     }
 
-    // Cell 节点 (用 after 的 cells 为主)
+    // Cell 节点 — 先画被移除的 cells (红色虚线), 再画 after 中的 cells (绿色/灰色)
     int cid = 0;
+
+    // 1) 被优化移除的 cells: 在 before 中存在但 after 中不存在
+    for (const auto& cell : modB.cells) {
+        std::string out;
+        for (const auto& conn : cell.connections)
+            if (conn.first == "Y" || conn.first == "Q" || conn.first == "lhs") { out = conn.second; break; }
+
+        if (cellsA.count(out)) continue; // 仍在 after 中 → 不是被移除的
+
+        std::string cellId = "c" + std::to_string(cid++);
+        ofs << "  " << cellId << " [shape=box, label=\"" << esc(cell.type)
+            << "\", color=red, style=dashed, fontcolor=red];\n";
+
+        for (const auto& conn : cell.connections) {
+            if (conn.first == "Y" || conn.first == "Q" || conn.first == "lhs") continue;
+            auto it = sigIds.find(conn.second);
+            if (it != sigIds.end())
+                ofs << "  " << it->second << " -> " << cellId << " [color=red];\n";
+        }
+        auto itOut = sigIds.find(out);
+        if (!out.empty() && itOut != sigIds.end())
+            ofs << "  " << cellId << " -> " << itOut->second << " [color=red];\n";
+    }
+
+    // 2) after 中的 cells: 新增=绿色加粗, 未变=灰色实线
     for (const auto& cell : modA.cells) {
         std::string out;
         for (const auto& conn : cell.connections)
@@ -596,11 +621,10 @@ void NetPlotter::exportToDotDiff(const RTLIL::Design& before, const RTLIL::Desig
 
         std::string cellId = "c" + std::to_string(cid++);
         bool isNew = !cellsB.count(out);
-        bool isDead = !cellsA.count(out);
         std::string color = isNew ? "green" : "gray";
         std::string style = isNew ? "bold" : "solid";
         ofs << "  " << cellId << " [shape=box, label=\"" << esc(cell.type)
-            << "\", color=" << color << ", style=" << style << "];\n";
+            << "\", color=" << color << ", style=" << style << ", fontcolor=" << color << "];\n";
 
         for (const auto& conn : cell.connections) {
             if (conn.first == "Y" || conn.first == "lhs") continue;

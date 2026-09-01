@@ -1,0 +1,12 @@
+[
+{
+  "directory": "/home/g/my/MyPlacement/build",
+  "command": "/usr/bin/g++   -I/home/g/my/MyPlacement/MyPlace -I/home/g/my/MyPlacement/PlaceData -I/home/g/my/MyPlacement/Plot -I/home/g/my/MyPlacement/Common -I/home/g/my/MyPlacement/Library/CImg  -g   -o CMakeFiles/myplace.dir/myplace_main.cpp.o -c /home/g/my/MyPlacement/myplace_main.cpp",
+  "file": "/home/g/my/MyPlacement/myplace_main.cpp"
+},
+{
+  "directory": "/home/g/my/MyPlacement/build",
+  "command": "/usr/bin/g++   -I/home/g/my/MyPlacement/MyPlace -I/home/g/my/MyPlacement/PlaceData -I/home/g/my/MyPlacement/Plot -I/home/g/my/MyPlacement/Common -I/home/g/my/MyPlacement/Library/CImg  -g   -o CMakeFiles/myplace.dir/Plot/plot.cpp.o -c /home/g/my/MyPlacement/Plot/plot.cpp",
+  "file": "/home/g/my/MyPlacement/Plot/plot.cpp"
+}
+]

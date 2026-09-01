@@ -1,0 +1,3 @@
+/home/g/my/MyPlacement/build/CMakeFiles/rebuild_cache.dir
+/home/g/my/MyPlacement/build/CMakeFiles/edit_cache.dir
+/home/g/my/MyPlacement/build/CMakeFiles/myplace.dir

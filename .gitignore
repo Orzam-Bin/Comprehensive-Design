@@ -361,3 +361,48 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# ============================================================
+# 以下为项目补充规则（C++ / CMake / VS Code）
+# 上面是 Visual Studio 官方模板，保持不变；这里只补模板没覆盖到的
+# ============================================================
+
+# ---- CMake 构建输出目录 ----
+# 忽略所有层级的 build/。CMake Tools 扩展在你打开项目文件夹时会自动生成它，
+# 删掉也会重建，因此不该进版本库。
+# 注：脚手架里【已经提交】的 build/ 不受影响 —— gitignore 只对未跟踪文件生效。
+build/
+
+# ---- CMake 在源码目录内联生成的中间文件（in-source build 时才出现）----
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+install_manifest.txt
+compile_commands.json
+CMakeUserPresets.json
+.cmake/
+
+# ---- Linux / g++ 编译产物 ----
+# 模板里只有 MSVC 的 *.obj，Linux 下用的是这些扩展名
+*.o
+*.lo
+*.a
+*.so
+*.so.*
+a.out
+
+# ---- VS Code 项目配置 ----
+# settings.json 往往是扩展自动写的、且含机器相关的绝对路径
+# （比如本仓库里的 cmake.sourceDirectory 就写死了 /home/orzam/桌面/...）
+# 若想让组员共享调试/任务配置，把下面两行取消注释
+.vscode/
+# !.vscode/launch.json
+# !.vscode/tasks.json
+
+# ---- 编辑器 / 系统临时文件 ----
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

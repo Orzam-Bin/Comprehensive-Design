@@ -1,1 +1,0 @@
-/usr/bin/g++  -g   CMakeFiles/myplace.dir/myplace_main.cpp.o CMakeFiles/myplace.dir/Plot/plot.cpp.o  -o myplace  -lpthread -lm -ldl -lX11 

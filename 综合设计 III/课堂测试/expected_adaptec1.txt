@@ -1,0 +1,28 @@
+Use BOOKSHELF placement format
+ReadAUXFile: adaptec1/adaptec1.aux
+ReadSCLFile: adaptec1.scl
+    CoreRegion: lower left: (459,459) to upper right: (11151,11139)
+    NumRows: 890
+ReadNodesFile: adaptec1.nodes
+    NumModules: 211447
+    NumNodes: 210904
+    Terminals: 543
+ReadNetsFile: adaptec1.nets
+    Nets: 221142
+    Pins: 944053
+    Max net degree= 2271
+    total pin number= 944053
+ReadPLFile: adaptec1.pl
+
+--------------SUMMARIES--------------
+    Area:
+    Core Area: 114190560
+    Cell Area: 37286292 (cellArea / coreArea = 32.65%)
+    Movable Area: 37286292 (movableArea / coreArea = 32.65%)
+    Fixed Area: 64093992 (fixedArea / coreArea = 56.13%)
+    Fixed Area in Core: 49164072 (fixedAreaInCore / coreArea = 43.05%)
+    There are 1348 nets (has 1 pins)
+    There are 117104 nets (has 2 pins)
+    There are 87085 nets (has 3-10 pins)
+    There are 15603 nets (has 11-100 pins)
+    There are 2 nets (has >100 pins)

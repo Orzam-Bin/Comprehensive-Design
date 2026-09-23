@@ -12,6 +12,25 @@ static bool hasFlag(int argc, char *argv[], const char *flag)
     return false;
 }
 
+/** 取 "--key value" 形式选项的值；没出现时返回 fallback */
+static string optValue(int argc, char *argv[], const char *key, const string &fallback)
+{
+    for (int i = 2; i + 1 < argc; i++)
+        if (string(argv[i]) == key) return string(argv[i + 1]);
+    return fallback;
+}
+
+/** 从 argv[1] 里取出数据集名，如 "adaptec1/adaptec1.aux" -> "adaptec1"，用作结果行的标签 */
+static string datasetName(const string &auxPath)
+{
+    string s = auxPath;
+    size_t p = s.find_last_of("/\\");
+    if (p != string::npos) s = s.substr(p + 1);
+    size_t d = s.find('.');
+    if (d != string::npos) s = s.substr(0, d);
+    return s.empty() ? string("unnamed") : s;
+}
+
 /**
  * 程序入口：解析 BookShelf 电路并打印统计信息。
  *
@@ -22,9 +41,17 @@ static bool hasFlag(int argc, char *argv[], const char *flag)
  * 读文件顺序固定为 aux -> scl -> nodes -> nets -> pl：
  *   scl 必须排在 nodes 前，因为要先确定 chipRegion 才能算 Fixed Area in Core。
  *
- * 任务4 选项（可叠加，输出的数据供实验脚本收集）：
- *   --hpwl     解析完成后输出初始布局的总 HPWL
- *   --random   再做一次随机布局，并输出其总 HPWL
+ * 任务4 选项（输出为 "key: value" 行，便于实验脚本收集成 CSV）：
+ *   --hpwl            只输出初始布局的总 HPWL
+ *   --random          跑随机布局
+ *   --quad            跑二次方程解析布局
+ *   --cluster         跑聚类驱动布局
+ *   --seed <n>        随机种子（默认 20260923）
+ *   --dataset <name>  结果行的数据集标签（默认从 .aux 文件名推）
+ *   --save <file>     把布局结果写成 .pl
+ *
+ * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
+ * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
  *
  * ⚠ 不带任何选项时，标准输出必须与课堂测试1 参考输出**逐字节一致**
  *   （课堂测试/verify.sh 用 cmp 比对），所以任务4 的输出一律放在选项分支里。
@@ -55,21 +82,90 @@ int main(int argc, char *argv[])
     (void)myplacer;
 
     // ---- 任务4：初始布局实验入口 ----
-    bool wantHPWL   = hasFlag(argc, argv, "--hpwl");
-    bool wantRandom = hasFlag(argc, argv, "--random");
+    const bool wantHPWL    = hasFlag(argc, argv, "--hpwl");
+    const bool wantRandom  = hasFlag(argc, argv, "--random");
+    const bool wantQuad    = hasFlag(argc, argv, "--quad");
+    const bool wantCluster = hasFlag(argc, argv, "--cluster");
 
-    if (wantHPWL || wantRandom)
+    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster)
+        return 0;                       // 默认路径：到 SUMMARIES 为止，逐字节对齐参考输出
+
+    const unsigned seed = (unsigned)strtoul(
+        optValue(argc, argv, "--seed", "20260923").c_str(), NULL, 10);
+    const string datasetName_ = optValue(argc, argv, "--dataset", datasetName(auxPath));
+    const string savePath     = optValue(argc, argv, "--save", "");
+
+    cout << "--- TASK4 ---" << endl;
+    cout << "dataset: " << datasetName_ << endl;
+    cout << "seed: " << seed << endl;
+    cout << "hpwl_initial: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+
+    const bool doRandom  = wantRandom;
+    const bool doQuad    = wantQuad;
+    const bool doCluster = wantCluster;
+
+    if (doRandom)
     {
-        const unsigned seed = 20260923;
+        clock_t t0 = clock();
+        PLACEMENT::randomPlacement(*placedata, seed);
+        double elapsed = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
-        cout << "--- TASK4 ---" << endl;
-        cout << "HPWL_initial: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
-
-        if (wantRandom)
+        cout << "algorithm: random" << endl;
+        cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+        cout << "out_of_core: " << PLACEMENT::countOutOfCore(*placedata) << endl;
+        cout << "time_s: " << elapsed << endl;
+    }
+    else if (doQuad)
+    {
+        PLACEMENT::QuadraticOptions opt;
+        // --no-reweight：关掉跨网络重加权，只做一次均匀权重的求解。
+        // 用于和「原始能量函数的数值优化」对照，验证 A/b 的推导没写错符号。
+        if (hasFlag(argc, argv, "--no-reweight"))
         {
-            PLACEMENT::randomPlacement(*placedata, seed);
-            cout << "HPWL_random: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+            opt.reweight = false;
+            opt.maxOuterIterations = 1;      // 权重不变，多解几轮也是同一个解
         }
+        // --no-clip：不裁剪边界，得到无约束最优解。仅用于数值验证，正常实验不要开。
+        if (hasFlag(argc, argv, "--no-clip")) opt.clipToCore = false;
+        // --tol：BiCGSTAB 收敛阈值。用于分析「阈值 vs 迭代次数 vs 解质量」的取舍。
+        string tolStr = optValue(argc, argv, "--tol", "");
+        if (!tolStr.empty()) opt.innerTolerance = atof(tolStr.c_str());
+        // --max-outer：外层重加权迭代上限
+        string moStr = optValue(argc, argv, "--max-outer", "");
+        if (!moStr.empty()) opt.maxOuterIterations = atoi(moStr.c_str());
+        PLACEMENT::PlacementResult res;
+        clock_t t0 = clock();
+        PLACEMENT::quadraticPlacement(*placedata, opt, res);
+        res.timeSeconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
+
+        cout << "algorithm: quadratic" << endl;
+        cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+        cout << "outer_iterations: " << res.outerIterations << endl;
+        cout << "last_inner_iterations: " << res.lastInnerIterations << endl;
+        cout << "last_residual: " << res.lastResidual << endl;
+        cout << "out_of_core: " << PLACEMENT::countOutOfCore(*placedata) << endl;
+        cout << "time_s: " << res.timeSeconds << endl;
+    }
+    else if (doCluster)
+    {
+        PLACEMENT::ClusterOptions opt;
+        PLACEMENT::PlacementResult res;
+        clock_t t0 = clock();
+        PLACEMENT::clusterPlacement(*placedata, opt, res);
+        res.timeSeconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
+
+        cout << "algorithm: cluster" << endl;
+        cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+        cout << "clusters: " << res.clusterCount << endl;
+        cout << "cluster_levels: " << res.clusterLevels << endl;
+        cout << "out_of_core: " << PLACEMENT::countOutOfCore(*placedata) << endl;
+        cout << "time_s: " << res.timeSeconds << endl;
+    }
+
+    if (!savePath.empty())
+    {
+        if (PLACEMENT::savePlacement(*placedata, savePath) == 0)
+            cout << "saved: " << savePath << endl;
     }
 
     return 0;

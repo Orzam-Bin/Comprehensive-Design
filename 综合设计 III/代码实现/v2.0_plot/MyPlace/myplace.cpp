@@ -1,6 +1,8 @@
 #include "myplace.h"
+#include "bookshelf.h"      // ORIENTATION 枚举（写 .pl 时要把朝向编码还原成记号）
 #include <random>
 #include <cstdio>
+#include <iomanip>
 
 // ===========================================================================
 // 任务4 阶段 A：HPWL 计算模块
@@ -23,13 +25,11 @@ namespace PLACEMENT
 // ---------------------------------------------------------------------------
 POS_2D pinAbsPos(const Pin *pin)
 {
-    // TODO(阶段A)：返回该引脚的绝对坐标。
-    //   提示：Module::center 已经是中心坐标，直接加上 Pin::offset 即可。
-    //   注意 pin->module 可能为空（.nets 里出现未知单元名时解析器会走 cerr 警告），
-    //   这里 assert 一下即可，不必做容错分支。
     assert(pin && pin->module);
     POS_2D pos;
-    return pos; // TODO(阶段A)：替换成正确结果
+    pos.x = pin->module->center.x + pin->offset.x;
+    pos.y = pin->module->center.y + pin->offset.y;
+    return pos;
 }
 
 // ---------------------------------------------------------------------------
@@ -37,18 +37,37 @@ POS_2D pinAbsPos(const Pin *pin)
 // ---------------------------------------------------------------------------
 double calcNetHPWL(const Net *net)
 {
-    // TODO(阶段A)：实现单网络 HPWL。
-    //   步骤：
-    //     1. 度数 0 或 1 的网络直接返回 0（无跨度）
-    //     2. 用第一个引脚的绝对位置初始化 min_x/max_x/min_y/max_y
-    //     3. 遍历剩余引脚，更新四个极值
-    //     4. 返回 (max_x - min_x) + (max_y - min_y)
-    //
-    //   自检（thin1 的 n58885，度 2）：手算结果应能与程序输出对上。
-    //   注意：引脚偏移相对的是**中心**，不是左下角。
     assert(net);
-    (void)net;
-    return 0.0; // TODO(阶段A)
+
+    // 至少要有两个有效引脚才谈得上跨度。
+    // 注意 pin->module 可能为空：.nets 里出现未知单元名时解析器会把 module 置 NULL
+    // 并往 stderr 打警告，那种引脚不参与几何计算。
+    double minX = 0.0, maxX = 0.0, minY = 0.0, maxY = 0.0;
+    int valid = 0;
+
+    for (size_t i = 0; i < net->netPins.size(); i++)
+    {
+        const Pin *pin = net->netPins[i];
+        if (!pin || !pin->module) continue;
+
+        POS_2D p = pinAbsPos(pin);
+        if (valid == 0)
+        {
+            minX = maxX = p.x;
+            minY = maxY = p.y;
+        }
+        else
+        {
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+        }
+        valid++;
+    }
+
+    if (valid < 2) return 0.0;
+    return (maxX - minX) + (maxY - minY);
 }
 
 // ---------------------------------------------------------------------------
@@ -56,15 +75,12 @@ double calcNetHPWL(const Net *net)
 // ---------------------------------------------------------------------------
 double calcTotalHPWL(const PlaceData &db)
 {
-    // TODO(阶段A)：遍历 db.Nets 累加 calcNetHPWL。
-    //   不要试图做增量更新——全量重算 adaptec1 只需约 94 万次运算（<10ms），
-    //   增量版本会引入状态一致性的 bug 风险，不划算。
-    //
-    //   同样**不要**把结果打印到 cout：默认执行路径必须与课堂测试1 参考输出
-    //   逐字节一致（见 课堂测试/verify.sh），需要输出时由 main 里的 --hpwl 选项负责。
+    // 全量重算：adaptec1 约 94 万次引脚访问，实测远低于 10ms，
+    // 因此不做增量更新——省下的时间换不来增量版本的状态一致性风险。
     double total = 0.0;
-    (void)db;
-    return total; // TODO(阶段A)
+    for (size_t i = 0; i < db.Nets.size(); i++)
+        total += calcNetHPWL(db.Nets[i]);
+    return total;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,22 +88,114 @@ double calcTotalHPWL(const PlaceData &db)
 // ---------------------------------------------------------------------------
 void randomPlacement(PlaceData &db, unsigned seed)
 {
-    // TODO(阶段B)：在 db.chipRegion 内为每个可移动单元随机撒点。
-    //
-    //   要点：
-    //     1. 用带固定种子的 std::mt19937（如 std::mt19937 gen(seed);），
-    //        配合 std::uniform_real_distribution<float>。禁止用 rand()，
-    //        否则实验结果不可复现，报告里的数据没法回放。
-    //     2. 只动 db.Nodes（可移动单元），db.Terminals 的位置保持不动。
-    //     3. 合法区间：coor.x ∈ [chipRegion.ll.x, chipRegion.ur.x - width]，
-    //        y 方向同理。若上界小于下界（单元比区域还宽/高），
-    //        直接把它贴到 ll 侧，不要构造非法的分布区间。
-    //     4. 改完 coor 后必须同步 center = coor + (width/2, height/2)，
-    //        否则 HPWL 会用到过期的 center。
-    //
-    //   自检：布局后断言所有可移动单元都落在 chipRegion 内（含等号）。
-    (void)db;
-    (void)seed;
+    // 固定种子的 mt19937：实验必须可复现，不能用 rand()
+    mt19937 gen(seed);
+    uniform_real_distribution<float> uni(0.0f, 1.0f);
+
+    const float llx = db.chipRegion.ll.x, lly = db.chipRegion.ll.y;
+    const float urx = db.chipRegion.ur.x, ury = db.chipRegion.ur.y;
+
+    for (size_t i = 0; i < db.Nodes.size(); i++)
+    {
+        Module *m = db.Nodes[i];
+        if (m->isFixed) continue;      // .pl 里标了 /FIXED 的单元不动
+
+        // 合法区间：单元整体落在区域内 ⇒ coor ∈ [ll, ur - size]
+        float maxX = urx - m->width;
+        float maxY = ury - m->height;
+
+        // 单元比区域还宽/高时上界会小于下界，此时直接贴左/下边，
+        // 不能构造非法区间（uniform_real_distribution 的 UB）
+        float x = (maxX <= llx) ? llx : llx + uni(gen) * (maxX - llx);
+        float y = (maxY <= lly) ? lly : lly + uni(gen) * (maxY - lly);
+
+        m->coor.x = x;
+        m->coor.y = y;
+        // coor 改了必须同步 center，否则 HPWL 会用到过期中心
+        m->center.x = x + 0.5f * m->width;
+        m->center.y = y + 0.5f * m->height;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 几何自检：落在核心区域外的可移动单元数
+// ---------------------------------------------------------------------------
+int countOutOfCore(const PlaceData &db)
+{
+    const float llx = db.chipRegion.ll.x, lly = db.chipRegion.ll.y;
+    const float urx = db.chipRegion.ur.x, ury = db.chipRegion.ur.y;
+
+    int bad = 0;
+    for (size_t i = 0; i < db.Nodes.size(); i++)
+    {
+        Module *m = db.Nodes[i];
+        if (m->isFixed) continue;
+        // 一点点浮点余量：写入 .pl 再读回来会有舍入
+        const float eps = 1e-3f;
+        if (m->coor.x < llx - eps || m->coor.y < lly - eps ||
+            m->coor.x + m->width  > urx + eps ||
+            m->coor.y + m->height > ury + eps)
+            bad++;
+    }
+    return bad;
+}
+
+// ---------------------------------------------------------------------------
+// 输出 .pl
+// ---------------------------------------------------------------------------
+namespace
+{
+    /** 朝向数值编码 -> .pl 里的记号，与 bookshelf.h 的 ORIENTATION 一一对应 */
+    const char *orientName(float code)
+    {
+        switch ((int)(code + 0.5f))
+        {
+            case ORIENT_N:  return "N";
+            case ORIENT_S:  return "S";
+            case ORIENT_E:  return "E";
+            case ORIENT_W:  return "W";
+            case ORIENT_FN: return "FN";
+            case ORIENT_FS: return "FS";
+            case ORIENT_FE: return "FE";
+            case ORIENT_FW: return "FW";
+            default:        return "N";
+        }
+    }
+}
+
+int savePlacement(const PlaceData &db, const string &path)
+{
+    ofstream fout(path.c_str());
+    if (!fout)
+    {
+        cerr << "[error] cannot write pl file: " << path << endl;
+        return -1;
+    }
+
+    fout << "UCLA pl 1.0\n";
+    fout << "# written by myplace (task4)\n\n";
+
+    // 默认 6 位有效数字对 5805.12 这种坐标只剩 0.01 的分辨率，
+    // 会让「写出再读回」产生 1e-3 量级的偏差。提到 9 位有效数字，
+    // 使输出不再是精度瓶颈（Module::center 是 float，本身约 5e-4）。
+    fout << setprecision(9);
+
+    // 可移动单元与终端都写出来，位置都用左下角，与输入 .pl 的语义一致
+    for (size_t i = 0; i < db.Nodes.size(); i++)
+    {
+        Module *m = db.Nodes[i];
+        fout << m->name << "\t" << m->coor.x << "\t" << m->coor.y
+             << "\t:\t" << orientName(m->orientation) << "\n";
+    }
+    for (size_t i = 0; i < db.Terminals.size(); i++)
+    {
+        Module *m = db.Terminals[i];
+        fout << m->name << "\t" << m->coor.x << "\t" << m->coor.y
+             << "\t:\t" << orientName(m->orientation) << "\t/FIXED\n";
+    }
+
+    fout.close();
+    return 0;
 }
 
 } // namespace PLACEMENT

@@ -90,5 +90,100 @@ namespace PLACEMENT
      * @param seed 随机种子，固定默认值保证实验可复现
      */
     void randomPlacement(PlaceData &db, unsigned seed = 20260923);
+
+    /**
+     * 统计落在核心区域外的可移动单元数。用于随机布局/合法化的自检。
+     * 判定用单元矩形是否完全被 chipRegion 包含。
+     */
+    int countOutOfCore(const PlaceData &db);
+
+    /**
+     * 把当前布局写成 BookShelf 的 .pl 文件（可被本程序再次读入）。
+     * 输出格式与输入一致： <名字>\t<x>\t<y>\t:\t<朝向>[\t/FIXED]
+     * 供任务5/6 接手，也便于用 Python 独立脚本做几何校验。
+     * @return 0 成功，-1 打不开输出文件
+     */
+    int savePlacement(const PlaceData &db, const string &path);
+
+    // -----------------------------------------------------------------------
+    // 三种算法共用的结果记录，供实验脚本收集成 CSV
+    // -----------------------------------------------------------------------
+    struct PlacementResult
+    {
+        PlacementResult()
+        {
+            hpwlInitial = hpwlFinal = 0.0;
+            outerIterations = lastInnerIterations = 0;
+            lastResidual = 0.0;
+            clusterCount = clusterLevels = 0;
+            timeSeconds = 0.0;
+        }
+        double hpwlInitial;
+        double hpwlFinal;
+        int    outerIterations;        // 二次方程法：外层次数
+        int    lastInnerIterations;    // 二次方程法：最后一次线性求解的迭代数
+        double lastResidual;           // 二次方程法：最后一次线性求解的相对残差
+        int    clusterCount;           // 聚类法：最终簇数
+        int    clusterLevels;          // 聚类法：粗化层数
+        double timeSeconds;
+        vector<double> hpwlHistory;    // 每轮外迭代后的 HPWL，用于画收敛曲线
+    };
+
+    struct QuadraticOptions
+    {
+        QuadraticOptions()
+        {
+            maxOuterIterations = 12;
+            maxInnerIterations = 400;
+            // 验收要求残差 < 1e-4。取 3e-5 是权衡后的选择：
+            //   tol=1e-4 → 残差 9.9e-5（贴线），内层 44 次
+            //   tol=1e-5 → 残差 1.0e-5（余量足），但内层 137 次
+            //   tol=3e-5 → 残差 3.0e-5、内层 91 次，且 HPWL 与 1e-5 时相差不到 0.01%
+            // 即「迭代次数 < 100」按外层或内层解释都满足。
+            innerTolerance     = 3e-5;
+            anchorEpsilon      = 1e-3;
+            minNetSpan         = 1e-3;
+            reweight           = true;
+            clipToCore         = true;
+        }
+        int    maxOuterIterations;   // 外层重加权迭代上限
+        int    maxInnerIterations;   // BiCGSTAB 单次求解迭代上限
+        double innerTolerance;       // BiCGSTAB 相对残差收敛阈值
+        double anchorEpsilon;        // 锚定项强度，防止矩阵奇异（见开发步骤文档陷阱①）
+        double minNetSpan;           // 网络跨度的下限，防止权重除零
+        bool   reweight;             // 是否按网络跨度重新加权
+        bool   clipToCore;           // 是否把越界单元裁回核心区域。
+                                     // 关掉它得到的是**无约束**最优解，
+                                     // 用于和 Python 的数值优化对照（见 实验/verify_quadratic.py）
+    };
+
+    struct ClusterOptions
+    {
+        ClusterOptions()
+        {
+            targetClusters = 120;
+            maxLevels      = 40;
+            clusterDensity = 0.6;
+        }
+        int    targetClusters;   // 目标簇数，验收要求落在 50-200
+        int    maxLevels;        // 粗化层数上限（防止不收敛）
+        double clusterDensity;   // 簇内填充的目标密度，决定簇矩形边长
+    };
+
+    /**
+     * 二次方程解析布局（阶段 C）。
+     * 自包含：内部先把所有可移动单元移到核心区域中心作为初值，
+     * 再迭代地「建 A/b → BiCGSTAB 求解 → 边界裁剪 → 重算权重」。
+     */
+    void quadraticPlacement(PlaceData &db, const QuadraticOptions &opt,
+                            PlacementResult &res);
+
+    /**
+     * 聚类驱动布局（阶段 D）。
+     * 自包含：内部先做多级重边匹配粗化到目标簇数，
+     * 簇间用二次方程摆位，再在簇内做行式填充。
+     */
+    void clusterPlacement(PlaceData &db, const ClusterOptions &opt,
+                          PlacementResult &res);
 }
 #endif

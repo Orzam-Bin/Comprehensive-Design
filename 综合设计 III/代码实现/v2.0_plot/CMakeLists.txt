@@ -8,7 +8,7 @@ project(myplacement)
 add_executable(
     myplace
     myplace_main.cpp
-    #${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
 )

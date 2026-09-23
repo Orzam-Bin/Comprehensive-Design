@@ -370,7 +370,7 @@ FodyWeavers.xsd
 # ---- CMake 构建输出目录 ----
 # 忽略所有层级的 build/。CMake Tools 扩展在你打开项目文件夹时会自动生成它，
 # 删掉也会重建，因此不该进版本库。
-# 注：脚手架里【已经提交】的 build/ 不受影响 —— gitignore 只对未跟踪文件生效。
+# 注：代码实现/ 里【已经提交】的 build/ 不受影响 —— gitignore 只对未跟踪文件生效。
 build/
 
 # ---- CMake 在源码目录内联生成的中间文件（in-source build 时才出现）----

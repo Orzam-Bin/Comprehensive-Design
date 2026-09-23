@@ -11,7 +11,9 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 课堂测试/
 ROOT="$(dirname "$HERE")"                              # 综合设计 III/
 
-BIN="$ROOT/脚手架/v2.0_plot/build/myplace"
+CODE="$ROOT/代码实现/v2.0_plot"                        # 代码目录（改名时只改这一行）
+
+BIN="$CODE/build/myplace"
 DATA="$ROOT/测试集/BookShelf"
 EXPECT="$HERE/expected_adaptec1.txt"
 GOT=/tmp/myplace_verify.txt
@@ -19,8 +21,8 @@ GOT=/tmp/myplace_verify.txt
 if [ ! -x "$BIN" ]; then
     echo "找不到可执行文件：$BIN" >&2
     echo "请先构建：" >&2
-    echo "  cmake -S \"$ROOT/脚手架/v2.0_plot\" -B \"$ROOT/脚手架/v2.0_plot/build\"" >&2
-    echo "  cmake --build \"$ROOT/脚手架/v2.0_plot/build\" -j4" >&2
+    echo "  cmake -S \"$CODE\" -B \"$CODE/build\"" >&2
+    echo "  cmake --build \"$CODE/build\" -j4" >&2
     exit 2
 fi
 

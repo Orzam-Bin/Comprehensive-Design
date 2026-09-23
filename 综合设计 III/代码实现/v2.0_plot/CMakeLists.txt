@@ -15,6 +15,7 @@ add_executable(
     myplace
     myplace_main.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/sparse_solver.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/quadratic.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/clustering.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp

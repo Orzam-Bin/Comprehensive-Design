@@ -149,6 +149,13 @@ int main(int argc, char *argv[])
     else if (doCluster)
     {
         PLACEMENT::ClusterOptions opt;
+        // 实验用的旋钮：簇数、簇内密度、簇间推开轮数
+        string tc = optValue(argc, argv, "--target-clusters", "");
+        if (!tc.empty()) opt.targetClusters = atoi(tc.c_str());
+        string cd = optValue(argc, argv, "--cluster-density", "");
+        if (!cd.empty()) opt.clusterDensity = atof(cd.c_str());
+        string sp = optValue(argc, argv, "--spread-passes", "");
+        if (!sp.empty()) opt.spreadPasses = atoi(sp.c_str());
         PLACEMENT::PlacementResult res;
         clock_t t0 = clock();
         PLACEMENT::clusterPlacement(*placedata, opt, res);

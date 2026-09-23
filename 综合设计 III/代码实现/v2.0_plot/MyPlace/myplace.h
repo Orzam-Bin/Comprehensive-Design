@@ -164,10 +164,18 @@ namespace PLACEMENT
             targetClusters = 120;
             maxLevels      = 40;
             clusterDensity = 0.6;
+            spreadPasses   = 0;
         }
         int    targetClusters;   // 目标簇数，验收要求落在 50-200
         int    maxLevels;        // 粗化层数上限（防止不收敛）
         double clusterDensity;   // 簇内填充的目标密度，决定簇矩形边长
+        int    spreadPasses;     // 簇间重叠推开的最大轮数，默认 0（不推）。
+                                 //
+                                 // 实测（adaptec1，150 簇）：推开是**每一轮都在**摧毁线长——
+                                 //   0 轮 99.7M / 1 轮 187.9M / 2 轮 228.9M / 5 轮 310.0M / 40 轮 543.7M
+                                 // 原因是 150 个簇矩形要互不重叠就得摊满整个核心区，
+                                 // 而任务4 的目标函数只有线长（密度是任务5 的事），所以不推。
+                                 // 这个旋钮留着是为了量化「线长 ↔ 密度」的取舍，见实验报告。
     };
 
     /**

@@ -126,7 +126,8 @@ namespace PLACEMENT
         int    clusterCount;           // 聚类法：最终簇数
         int    clusterLevels;          // 聚类法：粗化层数
         double timeSeconds;
-        vector<double> hpwlHistory;    // 每轮外迭代后的 HPWL，用于画收敛曲线
+        vector<double> hpwlHistory;    // 二次方程法：每轮外迭代后的 HPWL（收敛曲线）
+        vector<int>    clusterHistory; // 聚类法：每层粗化后的簇数（合并历史）
     };
 
     struct QuadraticOptions

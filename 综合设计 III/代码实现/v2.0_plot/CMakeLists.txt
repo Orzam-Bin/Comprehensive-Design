@@ -30,3 +30,17 @@ include_directories (
     )
 
 target_link_libraries(myplace "-lpthread -lm -ldl -lX11")
+
+# ---- 任务4 单元测试 ----
+# 测试只覆盖算法层，所以不链接 myplace_main.cpp 与 Plot/，
+# 这样它也不需要 CImg 和 X11。
+enable_testing()
+add_executable(
+    myplace_tests
+    ${PROJECT_SOURCE_DIR}/Test/test_task4.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/sparse_solver.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/quadratic.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/clustering.cpp
+)
+add_test(NAME task4_unit_tests COMMAND myplace_tests)

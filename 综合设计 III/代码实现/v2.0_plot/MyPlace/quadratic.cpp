@@ -149,6 +149,15 @@ void quadraticPlacement(PlaceData &db, const QuadraticOptions &opt,
     int outerDone = 0;
     double prevHpwl = res.hpwlInitial;
 
+    // 保留历史最优解。
+    // 重加权不保证每轮都变好：thin1 上第 0 轮（均匀权重）HPWL 是 30，
+    // 第 1 轮重加权后反而升到 37——因为那里只有 2 个网络、3 个单元，
+    // 「按跨度重加权」没有足够的统计意义。
+    // 迭代式算法不该越跑越差，所以每轮记下更优的位置，收尾时取最好的那个。
+    vector<double> bestX = x, bestY = y;
+    double bestHpwl = res.hpwlInitial;
+    bool haveBest = false;
+
     for (int outer = 0; outer < opt.maxOuterIterations; outer++)
     {
         outerDone = outer + 1;
@@ -305,12 +314,33 @@ void quadraticPlacement(PlaceData &db, const QuadraticOptions &opt,
         double hpwl = calcTotalHPWL(db);
         res.hpwlHistory.push_back(hpwl);
 
+        if (!haveBest || hpwl < bestHpwl)
+        {
+            bestHpwl = hpwl;
+            bestX = x;
+            bestY = y;
+            haveBest = true;
+        }
+
         if (outer > 0 && prevHpwl > 0.0)
         {
             double gain = (prevHpwl - hpwl) / prevHpwl;
             if (gain < 1e-3) { prevHpwl = hpwl; break; }   // 改善不足 0.1%，收工
         }
         prevHpwl = hpwl;
+    }
+
+    // ---- (7) 收尾：把位置回退到历史最优的那一轮 ----
+    // 注意 hpwlHistory 保留的是**每轮实际跑出来**的值（画收敛曲线用），
+    // 而最终位置可能来自其中更早的一轮——两者不一致是有意的。
+    for (int i = 0; i < M; i++)
+    {
+        Module *m = db.Nodes[i];
+        double hw = 0.5 * m->width, hh = 0.5 * m->height;
+        m->center.x = (float)bestX[i];
+        m->center.y = (float)bestY[i];
+        m->coor.x   = (float)(bestX[i] - hw);
+        m->coor.y   = (float)(bestY[i] - hh);
     }
 
     res.outerIterations = outerDone;

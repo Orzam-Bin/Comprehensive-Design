@@ -1,0 +1,10 @@
+dataset,algorithm,hpwl_initial,hpwl,improve_vs_random_pct,improve_vs_initial_pct,time_s,memory_mb,out_of_core,outer_iterations,last_inner_iterations,last_residual,clusters,cluster_levels
+thin1,random,6731.0,11651.0,0.0,-73.09,9e-06,4.7,0,,,,,
+thin1,quadratic,6731.0,30.0,99.74,99.55,1.7e-05,4.6,0,2,3,6.71987e-16,,
+thin1,cluster,6731.0,5850.0,49.79,13.09,2.1e-05,4.6,0,,,,3,0
+adaptec1,random,104924229.0,2214382690.0,0.0,-2010.46,0.007791,151.3,0,,,,,
+adaptec1,quadratic,104924229.0,43487294.0,98.04,58.55,81.2103,343.1,0,10,91,2.99761e-05,,
+adaptec1,cluster,104924229.0,98832553.0,95.54,5.81,6.10715,373.3,0,,,,120,11
+adaptec4,random,397885362.0,10343144276.0,0.0,-2499.53,0.015741,321.4,0,,,,,
+adaptec4,quadratic,397885362.0,143497339.0,98.61,63.94,181.096,951.6,0,9,47,2.99206e-05,,
+adaptec4,cluster,397885362.0,425542046.0,95.89,-6.95,31.6604,1045.0,0,,,,120,13

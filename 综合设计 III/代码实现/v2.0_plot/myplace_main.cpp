@@ -145,6 +145,15 @@ int main(int argc, char *argv[])
         cout << "last_residual: " << res.lastResidual << endl;
         cout << "out_of_core: " << PLACEMENT::countOutOfCore(*placedata) << endl;
         cout << "time_s: " << res.timeSeconds << endl;
+
+        // --trace：把每轮外迭代后的 HPWL 打出来，用于画收敛曲线
+        if (hasFlag(argc, argv, "--trace") && !res.hpwlHistory.empty())
+        {
+            cout << "hpwl_trace:";
+            for (size_t i = 0; i < res.hpwlHistory.size(); i++)
+                cout << " " << (long long)res.hpwlHistory[i];
+            cout << endl;
+        }
     }
     else if (doCluster)
     {
@@ -167,6 +176,15 @@ int main(int argc, char *argv[])
         cout << "cluster_levels: " << res.clusterLevels << endl;
         cout << "out_of_core: " << PLACEMENT::countOutOfCore(*placedata) << endl;
         cout << "time_s: " << res.timeSeconds << endl;
+
+        // --trace：把每层粗化后的簇数打出来，用于画合并历史
+        if (hasFlag(argc, argv, "--trace") && !res.clusterHistory.empty())
+        {
+            cout << "cluster_trace:";
+            for (size_t i = 0; i < res.clusterHistory.size(); i++)
+                cout << " " << res.clusterHistory[i];
+            cout << endl;
+        }
     }
 
     if (!savePath.empty())

@@ -29,9 +29,13 @@
 // 目标还是最小化 Σ w_ij·(c_i - c_j)²，只不过求和范围从引脚对变成簇对。
 // 终端的影响以「每簇累加的锚定项」形式进入右端项 b（与阶段 C 里终端的情形同一套推导）。
 //
-// 解完之后簇之间会有大量重叠——那是正常的，任务5 才管密度。
-// 但簇矩形互相压在一起会让簇内填充没地方放，所以这里做几步很轻的
-// 两两推开（100 个簇，O(N²) 一轮才一万次，随便跑）。
+// 解完之后簇之间会有大量重叠。任务4 的目标函数只有线长，密度是任务5 的事，
+// 所以默认**不做**任何推开（ClusterOptions::spreadPasses = 0）。
+//
+// 推开这件事看起来「更合理」，实测却是每一轮都在摧毁线长（adaptec1，150 簇）：
+//     0 轮 99.7M / 1 轮 187.9M / 2 轮 228.9M / 5 轮 310.0M / 40 轮 543.7M
+// 原因是 150 个簇矩形要互不重叠就得摊满整个核心区，线长最优结构被摧毁。
+// 代码保留了这个能力（O(N²) 一轮才一万次，很便宜），用于量化「线长 ↔ 密度」的取舍。
 //
 // ---------------------------------------------------------------------------
 // 三、簇内填充
@@ -138,12 +142,24 @@ void clusterPlacement(PlaceData &db, const ClusterOptions &opt,
     // 边权 w(i,j) = Σ_共享网络 1/(k-1)：跨网络归一化，否则 2271 度的网络
     // 会在图里形成一团把 21 万个节点全部连上的稠密子图（258 万条边）。
     // =======================================================================
-    vector<Triple> tri;
-    tri.reserve((size_t)(M * 8));
+    // 预留容量：三元组数组在 adaptec4 上要装两千万条，估小了 vector 会反复
+    // 扩容（每次翻倍并复制），峰值内存会多出几百 MB。
+    // 这里用 Σ k(k-1) 作上界——它等于「全部引脚对」的两倍（对称存两条），
+    // 已经覆盖了后面会跳过的那几种退化情况，因此保证不会重分配。O(网络数) 即可算出。
+    size_t tripleBound = 0;
+    for (size_t e = 0; e < db.Nets.size(); e++)
+    {
+        size_t k = db.Nets[e]->netPins.size();
+        tripleBound += k * (k - 1);
+    }
 
     // 每个可移动单元从终端那里受到的拉力：Σw 与 Σw·目标位置
     vector<double> termW(M, 0.0), termTX(M, 0.0), termTY(M, 0.0);
     vector<Pin *> pins;
+
+    vector<Triple> tri;
+    tri.reserve(tripleBound);
+
 
     for (size_t e = 0; e < db.Nets.size(); e++)
     {
@@ -198,6 +214,14 @@ void clusterPlacement(PlaceData &db, const ClusterOptions &opt,
     ClusterGraph graph;
     graph.build(M, tri);
 
+    // level-0 的三元组数组在 adaptec4 上约 400MB，而 graph 已经把它转成了
+    // col/val 两份数组。这里显式交还，否则它会和粗化循环里的 nextTri
+    // 同时占着内存，峰值比实际需要的高出一大截（实测 1.58GB → 见提交说明）。
+    {
+        vector<Triple> empty;
+        tri.swap(empty);
+    }
+
     // =======================================================================
     // 第二步：多级重边匹配粗化
     // =======================================================================
@@ -208,6 +232,7 @@ void clusterPlacement(PlaceData &db, const ClusterOptions &opt,
     mt19937 gen(20260923u);
     vector<Triple> nextTri;
     int levels = 0;
+    res.clusterHistory.push_back(M);           // 第 0 项是粗化前的节点数
 
     while (nClusters > opt.targetClusters && levels < opt.maxLevels)
     {
@@ -287,6 +312,7 @@ void clusterPlacement(PlaceData &db, const ClusterOptions &opt,
         for (int i = 0; i < M; i++) nodeToCluster[i] = newNode[nodeToCluster[i]];
         nClusters = next;
         levels++;
+        res.clusterHistory.push_back(nClusters);   // 本层粗化后的簇数
     }
 
     res.clusterCount  = nClusters;

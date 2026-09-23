@@ -373,6 +373,11 @@ FodyWeavers.xsd
 # 注：代码实现/ 里【已经提交】的 build/ 不受影响 —— gitignore 只对未跟踪文件生效。
 build/
 
+# ---- CTest 的运行记录 ----
+# ctest 会在**当前工作目录**下建 Testing/Temporary/ 存测试日志，
+# 如果是在仓库根或工程根跑 ctest，它就不在 build/ 里面，拦不住。
+Testing/
+
 # ---- CMake 在源码目录内联生成的中间文件（in-source build 时才出现）----
 CMakeCache.txt
 CMakeFiles/

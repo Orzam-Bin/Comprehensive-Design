@@ -33,6 +33,41 @@ void eplace(PlaceData &db, const EplaceOptions &opt, EplaceResult &res)
     res.terminalAreaSum = sumVector(grid.terminalArea);
     res.darkAreaSum     = sumVector(grid.darkArea);
 
+    // ---- 阶段 #5：filler 初始化与密度溢出率 τ ----
+    // 可移动单元面积按当前布局累加；filler 只存在于任务5 内部的数组中，
+    // 不进入 PlaceData::Nodes，也不影响 HPWL / .pl 输出。
+    vector<POS_2D> cellCenter;
+    vector<double> cellWidth, cellHeight;
+    cellCenter.reserve(db.Nodes.size());
+    cellWidth.reserve(db.Nodes.size());
+    cellHeight.reserve(db.Nodes.size());
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (!m) continue;
+        cellCenter.push_back(m->center);
+        cellWidth.push_back((double)m->width);
+        cellHeight.push_back((double)m->height);
+    }
+
+    vector<double> nodeArea;
+    accumulateParticles(cellCenter, cellWidth, cellHeight, grid, nodeArea);
+
+    vector<POS_2D> fillerCenter;
+    vector<double> fillerWidth, fillerHeight, fillerArea;
+    initFillers(db, grid, nodeArea, opt.targetDensity, opt.seed,
+                fillerCenter, fillerWidth, fillerHeight, fillerArea);
+
+    vector<double> fillerBinArea;
+    accumulateParticles(fillerCenter, fillerWidth, fillerHeight,
+                        grid, fillerBinArea);
+
+    res.fillerCount   = (int)fillerCenter.size();
+    res.particleCount = (int)(cellCenter.size() + fillerCenter.size());
+    res.tauInitial    = computeOverflowRatio(grid, nodeArea, fillerBinArea,
+                                             opt.targetDensity);
+    res.tauFinal      = res.tauInitial;
+
     if (opt.trace)
     {
         cout << "bin_count: " << res.binCount << endl;
@@ -40,12 +75,15 @@ void eplace(PlaceData &db, const EplaceOptions &opt, EplaceResult &res)
         cout << "terminal_area_sum: " << res.terminalAreaSum
              << " (fixedAreaInCore=" << db.fixedAreaInCore << ")" << endl;
         cout << "dark_area_sum: " << res.darkAreaSum << endl;
+        cout << "node_area_sum: " << sumVector(nodeArea) << endl;
+        cout << "filler_count: " << res.fillerCount << endl;
+        cout << "filler_area_sum: " << sumVector(fillerBinArea) << endl;
+        cout << "particle_count: " << res.particleCount << endl;
+        cout << "tau_initial: " << res.tauInitial << endl;
     }
 
     // 骨架阶段：位置不动，只记录初始/最终线长。
     res.hpwlFinal   = res.hpwlInitial;
-    res.tauInitial  = 0.0;
-    res.tauFinal    = 0.0;
     res.iterations  = 0;
 }
 

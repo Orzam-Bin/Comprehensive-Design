@@ -181,6 +181,91 @@ void testTerminalAndDark()
 }
 
 // ---------------------------------------------------------------------------
+// #5 Filler 初始化与 τ
+// ---------------------------------------------------------------------------
+void testFillersAndTau()
+{
+    printf("\n== Filler / τ ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(2.0f, 2.0f);
+    db.movableArea   = 2.0;      // 两个 1×1 可移动单元
+    db.fixedAreaInCore = 0.0;
+
+    Module *a = new Module(0, "a", 1.0f, 1.0f);
+    a->coor   = POS_2D(0.0f, 0.0f);
+    a->center = POS_2D(0.5f, 0.5f);
+    Module *b = new Module(1, "b", 1.0f, 1.0f);
+    b->coor   = POS_2D(1.0f, 1.0f);
+    b->center = POS_2D(1.5f, 1.5f);
+    db.Nodes.push_back(a);
+    db.Nodes.push_back(b);
+
+    PLACEMENT::BinGrid grid;
+    PLACEMENT::buildBinGrid(db, 2, 2, grid);
+
+    vector<POS_2D> centers;
+    vector<double> widths, heights;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        centers.push_back(db.Nodes[i]->center);
+        widths.push_back(db.Nodes[i]->width);
+        heights.push_back(db.Nodes[i]->height);
+    }
+
+    vector<double> nodeArea;
+    PLACEMENT::accumulateParticles(centers, widths, heights, grid, nodeArea);
+    checkNear(PLACEMENT::sumVector(nodeArea), 2.0, 1e-12,
+              "可移动单元面积和 = 2");
+
+    // target 0.9：总容量 3.6，已有 2，需要 filler 1.6
+    vector<POS_2D> fc;
+    vector<double> fw, fh, fa;
+    PLACEMENT::initFillers(db, grid, nodeArea, 0.9, 123u, fc, fw, fh, fa);
+
+    check(fc.size() == 2, "filler 数量 = 2");
+    checkNear(PLACEMENT::sumVector(fa), 1.6, 1e-9, "filler 总面积 = 1.6");
+    check(fc.size() == fw.size() && fc.size() == fh.size(), "filler 数组长度一致");
+    check(db.Nodes.size() == 2, "filler 不写回 PlaceData::Nodes");
+
+    bool inside = true;
+    for (size_t i = 0; i < fc.size(); ++i)
+    {
+        if (fc[i].x - 0.5 * fw[i] < -1e-9 ||
+            fc[i].x + 0.5 * fw[i] > 2.0 + 1e-9 ||
+            fc[i].y - 0.5 * fh[i] < -1e-9 ||
+            fc[i].y + 0.5 * fh[i] > 2.0 + 1e-9)
+            inside = false;
+    }
+    check(inside, "所有 filler 都在 core 内");
+
+    // τ 手算：binArea=1、target=0.8、无终端/dark
+    // nodeArea = {0.5,0.5,0.5,0.5}, fillerArea = {0.5,0,0.5,0}
+    // capacity = 0.8；overflow = 0.2 + 0 + 0.2 + 0 = 0.4；denom = 3
+    vector<double> nA(4, 0.5), fA(4, 0.0);
+    fA[0] = 0.5;
+    fA[2] = 0.5;
+    checkNear(PLACEMENT::computeOverflowRatio(grid, nA, fA, 0.8),
+              0.4 / 3.0, 1e-12, "τ = 0.4 / 3");
+
+    // 把 (0,0) 的容量用固定终端占满：该 Bin 的 load 全部溢出
+    // overflow = 1.0 + 0 + 0.2 + 0 = 1.2；denom 仍为 3
+    grid.terminalArea[grid.index(0, 0)] = 0.8;
+    checkNear(PLACEMENT::computeOverflowRatio(grid, nA, fA, 0.8),
+              1.2 / 3.0, 1e-12, "终端占用后 τ = 1.2 / 3");
+
+    // 终端面积超过 target*binArea 时，capacity 必须夹到 0，
+    // 不能把负容量当成额外 overflow（否则 τ 可能 > 1）。
+    grid.terminalArea[grid.index(0, 0)] = 1.5;
+    checkNear(PLACEMENT::computeOverflowRatio(grid, nA, fA, 0.8),
+              1.2 / 3.0, 1e-12, "负容量夹到 0，τ 仍为 1.2 / 3");
+
+    delete a;
+    delete b;
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -242,6 +327,7 @@ int main()
     testBasicTypes();
     testBinGrid();
     testTerminalAndDark();
+    testFillersAndTau();
     testEplaceSkeleton();
 
     printf("\n==============\n");

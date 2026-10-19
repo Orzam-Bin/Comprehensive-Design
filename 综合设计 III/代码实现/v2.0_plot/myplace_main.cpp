@@ -239,6 +239,7 @@ int main(int argc, char *argv[])
         }
 
         opt.trace = hasFlag(argc, argv, "--trace");
+        opt.seed  = seed;
 
         const string initMode = optValue(argc, argv, "--eplace-init", "quad");
         double initSeconds = 0.0;
@@ -281,6 +282,10 @@ int main(int argc, char *argv[])
 
         cout << "algorithm: eplace" << endl;
         cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+        cout << "filler_count: " << res.fillerCount << endl;
+        cout << "particle_count: " << res.particleCount << endl;
+        cout << "tau_initial: " << res.tauInitial << endl;
+        cout << "tau: " << res.tauFinal << endl;
         cout << "iterations: " << res.iterations << endl;
         cout << "time_s: " << res.seconds << endl;
     }

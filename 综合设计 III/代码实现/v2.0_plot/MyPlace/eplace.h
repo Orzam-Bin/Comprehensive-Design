@@ -30,6 +30,7 @@ struct EplaceOptions
         tauMin         = 0.1;
         momentum       = 0.9;
         trace          = false;
+        seed           = 20260923u;
     }
 
     int    binsX;            // Bin 网格列数
@@ -39,6 +40,7 @@ struct EplaceOptions
     double tauMin;           // 密度溢出率停止阈值
     double momentum;         // NAG 动量系数 μ
     bool   trace;            // 是否打印每轮 HPWL / τ / λ
+    unsigned seed;           // filler 初始位置等随机过程的种子
 };
 
 struct EplaceResult

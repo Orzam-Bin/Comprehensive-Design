@@ -1,4 +1,7 @@
 #include "eplace.h"
+#include "density.h"
+
+#include <iostream>
 
 // ===========================================================================
 // 任务5 阶段 #3：ePlace 骨架
@@ -17,11 +20,29 @@ namespace PLACEMENT
 
 void eplace(PlaceData &db, const EplaceOptions &opt, EplaceResult &res)
 {
-    // 骨架阶段：位置不动，只记录初始/最终线长。
-    // opt 暂时不用，但保留参数签名，后续阶段不需要改调用方。
-    (void)opt;
-
     res.hpwlInitial = calcTotalHPWL(db);
+
+    // ---- 阶段 #4：建立 Bin 网格与固定密度 ----
+    // 这一步只做几何统计，不移动单元。终端/dark 只在初始化时算一次。
+    BinGrid grid;
+    buildBinGrid(db, opt.binsX, opt.binsY, grid);
+    accumulateTerminalDensity(db, grid);
+    accumulateDarkDensity(db, grid);
+
+    res.binCount        = (int)grid.binCount();
+    res.terminalAreaSum = sumVector(grid.terminalArea);
+    res.darkAreaSum     = sumVector(grid.darkArea);
+
+    if (opt.trace)
+    {
+        cout << "bin_count: " << res.binCount << endl;
+        cout << "bin_size: " << grid.binW << " x " << grid.binH << endl;
+        cout << "terminal_area_sum: " << res.terminalAreaSum
+             << " (fixedAreaInCore=" << db.fixedAreaInCore << ")" << endl;
+        cout << "dark_area_sum: " << res.darkAreaSum << endl;
+    }
+
+    // 骨架阶段：位置不动，只记录初始/最终线长。
     res.hpwlFinal   = res.hpwlInitial;
     res.tauInitial  = 0.0;
     res.tauFinal    = 0.0;

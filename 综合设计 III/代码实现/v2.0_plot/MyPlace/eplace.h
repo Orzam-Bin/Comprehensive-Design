@@ -49,6 +49,10 @@ struct EplaceResult
         tauInitial  = tauFinal  = 0.0;
         iterations  = 0;
         seconds     = 0.0;
+        binCount = 0;
+        particleCount = 0;
+        fillerCount = 0;
+        terminalAreaSum = darkAreaSum = 0.0;
     }
 
     double hpwlInitial;
@@ -57,6 +61,13 @@ struct EplaceResult
     double tauFinal;
     int    iterations;
     double seconds;
+
+    // 初始化阶段的统计量，供 --trace / 实验脚本核对
+    int    binCount;
+    int    particleCount;
+    int    fillerCount;
+    double terminalAreaSum;
+    double darkAreaSum;
 
     vector<double> hpwlHistory;    // 每轮 HPWL
     vector<double> tauHistory;     // 每轮 τ

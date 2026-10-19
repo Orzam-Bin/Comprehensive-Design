@@ -17,6 +17,7 @@
 #include "../Common/objects.h"
 #include "../MyPlace/myplace.h"
 #include "../MyPlace/eplace.h"
+#include "../MyPlace/density.h"
 
 #include <cmath>
 #include <cstdio>
@@ -88,6 +89,98 @@ void testBasicTypes()
 }
 
 // ---------------------------------------------------------------------------
+// #4 Bin 网格与固定密度：用 2×2 网格手算，避免依赖外部数据文件。
+// ---------------------------------------------------------------------------
+void testBinGrid()
+{
+    printf("\n== Bin 网格 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(2.0f, 2.0f);
+
+    PLACEMENT::BinGrid grid;
+    PLACEMENT::buildBinGrid(db, 2, 2, grid);
+
+    check(grid.nx == 2 && grid.ny == 2, "2×2 网格维度");
+    checkNear(grid.binW, 1.0, 1e-12, "binW = 1");
+    checkNear(grid.binH, 1.0, 1e-12, "binH = 1");
+    checkNear(grid.binArea(), 1.0, 1e-12, "binArea = 1");
+    check(grid.binCount() == 4, "binCount = 4");
+
+    vector<double> out(grid.binCount(), 0.0);
+
+    // 跨四个 Bin 中心的正方形：每个 Bin 分到 0.25
+    PLACEMENT::accumulateRect(grid, 0.5, 0.5, 1.5, 1.5, out);
+    for (int i = 0; i < 4; ++i)
+        checkNear(out[i], 0.25, 1e-12, "跨四个 Bin 的矩形：每格 0.25");
+
+    // 正好压在 Bin 边界上：只应进入 (0,0) 这一个 Bin
+    fill(out.begin(), out.end(), 0.0);
+    PLACEMENT::accumulateRect(grid, 0.0, 0.0, 1.0, 1.0, out);
+    checkNear(out[grid.index(0, 0)], 1.0, 1e-12, "边界对齐：只算 (0,0)");
+    checkNear(out[grid.index(1, 0)], 0.0, 1e-12, "边界对齐：不重复算 (1,0)");
+    checkNear(out[grid.index(0, 1)], 0.0, 1e-12, "边界对齐：不重复算 (0,1)");
+    checkNear(out[grid.index(1, 1)], 0.0, 1e-12, "边界对齐：不重复算 (1,1)");
+
+    // 完全在 core 外
+    fill(out.begin(), out.end(), 0.0);
+    PLACEMENT::accumulateRect(grid, -1.0, -1.0, -0.5, -0.5, out);
+    checkNear(PLACEMENT::sumVector(out), 0.0, 1e-12, "core 外矩形不计入");
+
+    // 整个 core：总面积 = 4
+    fill(out.begin(), out.end(), 0.0);
+    PLACEMENT::accumulateRect(grid, 0.0, 0.0, 2.0, 2.0, out);
+    checkNear(PLACEMENT::sumVector(out), 4.0, 1e-12, "整个 core 的面积为 4");
+    for (int i = 0; i < 4; ++i)
+        checkNear(out[i], 1.0, 1e-12, "整 core 时每个 Bin 面积 = 1");
+}
+
+void testTerminalAndDark()
+{
+    printf("\n== 终端 / dark 密度 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(2.0f, 2.0f);
+
+    Module *term = new Module(0, "t", 1.0f, 1.0f);
+    term->coor = POS_2D(0.5f, 0.5f);
+    term->isFixed = true;
+    db.Terminals.push_back(term);
+
+    SiteRow row;
+    row.start  = POS_2D(0.0f, 0.0f);
+    row.end    = POS_2D(2.0f, 0.0f);
+    row.bottom = 0.0;
+    row.height = 1.0;
+    db.SiteRows.push_back(row);
+
+    PLACEMENT::BinGrid grid;
+    PLACEMENT::buildBinGrid(db, 2, 2, grid);
+    PLACEMENT::accumulateTerminalDensity(db, grid);
+    PLACEMENT::accumulateDarkDensity(db, grid);
+
+    checkNear(PLACEMENT::sumVector(grid.terminalArea), 1.0, 1e-12,
+              "终端总面积 = 1");
+    // 终端 (0.5,0.5)~(1.5,1.5) 跨四个 Bin，每个分到 0.25
+    for (int iy = 0; iy < 2; ++iy)
+        for (int ix = 0; ix < 2; ++ix)
+            checkNear(grid.terminalArea[grid.index(ix, iy)], 0.25, 1e-12,
+                      "跨四个 Bin 的终端：每格 0.25");
+    checkNear(PLACEMENT::sumVector(grid.darkArea), 2.0, 1e-12,
+              "dark 总面积 = core 4 - row 2");
+    checkNear(grid.darkArea[grid.index(0, 0)], 0.0, 1e-12,
+              "下半行可放置：dark = 0");
+    checkNear(grid.darkArea[grid.index(0, 1)], 1.0, 1e-12,
+              "上半行不可放置：dark = 1");
+    checkNear(grid.darkArea[grid.index(1, 1)], 1.0, 1e-12,
+              "上半行右侧不可放置：dark = 1");
+
+    delete term;
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -147,6 +240,8 @@ int main()
     printf("==============\n");
 
     testBasicTypes();
+    testBinGrid();
+    testTerminalAndDark();
     testEplaceSkeleton();
 
     printf("\n==============\n");

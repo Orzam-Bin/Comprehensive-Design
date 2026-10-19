@@ -50,9 +50,13 @@ def main():
     hpwl = bookshelf.total_hpwl(design)
     print("HPWL(%s): %.6f" % (os.path.basename(pl_path), hpwl))
     if expected_hpwl is not None:
-        rel = abs(hpwl - expected_hpwl) / max(1.0, abs(expected_hpwl))
-        print("C++ 自报: %.6f   相对误差: %.3e" % (expected_hpwl, rel))
-        if rel > 1e-5:
+        # C++ 侧用 (long long) 打印 HPWL（与任务4 的整数输出风格一致），
+        # 因此允许 1 个单位的截断误差；大数值再叠加 1e-5 的相对容差。
+        diff = abs(hpwl - expected_hpwl)
+        tol = max(1.0, 1e-5 * abs(expected_hpwl))
+        print("C++ 自报: %.6f   绝对误差: %.6f   容差: %.6f"
+              % (expected_hpwl, diff, tol))
+        if diff > tol:
             print("FAIL: HPWL 与 C++ 自报不一致")
             return 1
 

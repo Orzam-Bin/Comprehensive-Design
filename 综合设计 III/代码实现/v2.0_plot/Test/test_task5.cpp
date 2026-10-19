@@ -554,6 +554,67 @@ void testLseWirelength()
 }
 
 // ---------------------------------------------------------------------------
+// #9 NAG 主循环：小规模端到端冒烟测试
+// ---------------------------------------------------------------------------
+void testNesterovSmoke()
+{
+    printf("\n== NAG 主循环 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(20.0f, 20.0f);
+    db.moduleCount   = 4;
+    db.movableArea   = 16.0;     // 4 个 2×2 单元
+    db.fixedAreaInCore = 0.0;
+
+    Net *net = new Net();
+    for (int i = 0; i < 4; ++i)
+    {
+        Module *m = new Module(i, "m", 2.0f, 2.0f);
+        // 四个单元初始叠在中心附近，密度项应把它们推开
+        m->center = POS_2D(9.0f + 0.5f * i, 10.0f);
+        m->coor   = POS_2D(m->center.x - 1.0f, m->center.y - 1.0f);
+        db.Nodes.push_back(m);
+
+        Pin *p = new Pin();
+        p->module = m;
+        p->net = net;
+        p->offset = POS_2D(0.0f, 0.0f);
+        net->netPins.push_back(p);
+    }
+    db.Nets.push_back(net);
+
+    PLACEMENT::EplaceOptions opt;
+    opt.binsX = opt.binsY = 8;
+    opt.targetDensity = 0.5;
+    opt.maxIterations = 10;
+    opt.stepFraction  = 0.5;
+    opt.trace = false;
+
+    PLACEMENT::EplaceResult res;
+    PLACEMENT::eplace(db, opt, res);
+
+    check(res.iterations > 0, "NAG 至少执行了一轮");
+    check(isfinite(res.hpwlFinal), "最终 HPWL 有限");
+    check(isfinite(res.tauFinal), "最终 τ 有限");
+
+    bool inside = true;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (m->coor.x < -1e-4 || m->coor.y < -1e-4 ||
+            m->coor.x + m->width > 20.0 + 1e-4 ||
+            m->coor.y + m->height > 20.0 + 1e-4)
+            inside = false;
+    }
+    check(inside, "NAG 更新后所有单元仍在 core 内");
+
+    for (size_t i = 0; i < net->netPins.size(); ++i) delete net->netPins[i];
+    delete net;
+    for (size_t i = 0; i < db.Nodes.size(); ++i) delete db.Nodes[i];
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -587,7 +648,12 @@ void testEplaceSkeleton()
     const POS_2D aBefore = a->coor;
     const POS_2D bBefore = b->coor;
 
+    db.movableArea = 200.0;      // 两个 10×10 单元
+    db.moduleCount = 2;
+
     PLACEMENT::EplaceOptions opt;
+    opt.maxIterations = 0;       // 骨架检查只验证初始化路径
+    opt.binsX = opt.binsY = 8;
     PLACEMENT::EplaceResult  res;
     PLACEMENT::eplace(db, opt, res);
 
@@ -619,6 +685,7 @@ int main()
     testDct();
     testDensityField();
     testLseWirelength();
+    testNesterovSmoke();
     testEplaceSkeleton();
 
     printf("\n==============\n");

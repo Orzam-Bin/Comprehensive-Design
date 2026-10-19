@@ -26,6 +26,25 @@ void buildDensityField(const BinGrid &grid,
                        vector<double> &rho);
 
 /**
+ * 容量超额密度场（ePlace 密度模型在本仓库数据上的变体）：
+ *
+ *   capacity_b = max(0, targetDensity*binArea - terminalArea_b - darkArea_b)
+ *   ρ_b        = (nodeArea_b + fillerArea_b - capacity_b) / binArea
+ *
+ * 总密度模型里固定终端的密度会主导电势，可移动单元主要被推离终端，
+ * 而不是在剩余容量里铺开。用「负载 − 可用容量」这一有符号的密度，
+ * 过载 Bin 为正电荷、空闲 Bin 为负电荷，梯度会直接把单元从过载区
+ * 推向空闲区，和 τ 的定义一致。
+ *
+ * 当 filler 总面积 = Σ capacity 时，ρ 的总和约为 0。
+ */
+void buildOverflowDensityField(const BinGrid &grid,
+                               const vector<double> &nodeArea,
+                               const vector<double> &fillerArea,
+                               double targetDensity,
+                               vector<double> &rho);
+
+/**
  * 用 DCT 解 -∇²φ = ρ（零频置零）。
  * 特征值：λ_{kx,ky} = (2-2cos(π kx/nx))/binW²
  *                   + (2-2cos(π ky/ny))/binH²

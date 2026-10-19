@@ -57,6 +57,9 @@ static string datasetName(const string &auxPath)
  *   --bins <N>                   Bin 网格边长（默认 512）
  *   --target-density <d>         目标密度（默认 0.8）
  *   --max-iter <N>               最大迭代次数（默认 500）
+ *   --gamma-scale <s>            LSE 平滑参数 / Bin 宽度（默认 0.1）
+ *   --step-fraction <s>          单轮最大位移 / Bin 宽度（默认 0.5）
+ *   --lambda <v>                 固定密度权重（默认自动初始化并动态更新）
  *   --trace                      打印每轮 HPWL / τ / λ
  *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
@@ -238,6 +241,30 @@ int main(int argc, char *argv[])
             return 1;
         }
 
+        const string gammaStr = optValue(argc, argv, "--gamma-scale", "");
+        if (!gammaStr.empty()) opt.gammaScale = atof(gammaStr.c_str());
+        if (!(opt.gammaScale > 0.0))
+        {
+            cerr << "--gamma-scale 必须大于 0" << endl;
+            return 1;
+        }
+
+        const string stepStr = optValue(argc, argv, "--step-fraction", "");
+        if (!stepStr.empty()) opt.stepFraction = atof(stepStr.c_str());
+        if (!(opt.stepFraction > 0.0 && opt.stepFraction <= 1.0))
+        {
+            cerr << "--step-fraction 必须在 (0, 1] 内" << endl;
+            return 1;
+        }
+
+        const string lambdaStr = optValue(argc, argv, "--lambda", "");
+        if (!lambdaStr.empty()) opt.lambdaOverride = atof(lambdaStr.c_str());
+        if (opt.lambdaOverride < 0.0)
+        {
+            cerr << "--lambda 不能为负数" << endl;
+            return 1;
+        }
+
         opt.trace = hasFlag(argc, argv, "--trace");
         opt.seed  = seed;
 
@@ -284,6 +311,8 @@ int main(int argc, char *argv[])
         cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
         cout << "filler_count: " << res.fillerCount << endl;
         cout << "particle_count: " << res.particleCount << endl;
+        cout << "gamma: " << res.gamma << endl;
+        cout << "lambda_initial: " << res.lambdaInitial << endl;
         cout << "tau_initial: " << res.tauInitial << endl;
         cout << "tau: " << res.tauFinal << endl;
         cout << "iterations: " << res.iterations << endl;

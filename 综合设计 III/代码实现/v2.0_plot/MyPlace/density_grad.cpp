@@ -42,6 +42,27 @@ void buildDensityField(const BinGrid &grid,
     }
 }
 
+void buildOverflowDensityField(const BinGrid &grid,
+                               const vector<double> &nodeArea,
+                               const vector<double> &fillerArea,
+                               double targetDensity,
+                               vector<double> &rho)
+{
+    const size_t n = grid.binCount();
+    assert(nodeArea.size() == n && fillerArea.size() == n);
+
+    rho.assign(n, 0.0);
+    const double binArea = grid.binArea();
+    for (size_t b = 0; b < n; ++b)
+    {
+        double capacity = targetDensity * binArea
+                        - grid.terminalArea[b]
+                        - grid.darkArea[b];
+        if (capacity < 0.0) capacity = 0.0;
+        rho[b] = (nodeArea[b] + fillerArea[b] - capacity) / binArea;
+    }
+}
+
 void solvePoisson(const BinGrid &grid,
                   const vector<double> &rho,
                   Dct2D &dct,

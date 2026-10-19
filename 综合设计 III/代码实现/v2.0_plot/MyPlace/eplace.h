@@ -29,6 +29,9 @@ struct EplaceOptions
         maxIterations  = 500;
         tauMin         = 0.1;
         momentum       = 0.9;
+        gammaScale     = 0.1;      // γ = gammaScale * min(binW, binH)
+        stepFraction   = 0.5;      // 每轮最大位移 = stepFraction * min(binW, binH)
+        lambdaOverride = 0.0;      // >0 时固定 λ，不做动态更新（实验/调试用）
         trace          = false;
         seed           = 20260923u;
     }
@@ -39,6 +42,9 @@ struct EplaceOptions
     int    maxIterations;    // 最大迭代次数
     double tauMin;           // 密度溢出率停止阈值
     double momentum;         // NAG 动量系数 μ
+    double gammaScale;       // LSE 平滑参数相对 Bin 宽度的比例
+    double stepFraction;     // 单轮最大位移相对 Bin 宽度的比例
+    double lambdaOverride;   // >0：固定密度权重（不做动态更新）
     bool   trace;            // 是否打印每轮 HPWL / τ / λ
     unsigned seed;           // filler 初始位置等随机过程的种子
 };
@@ -55,6 +61,8 @@ struct EplaceResult
         particleCount = 0;
         fillerCount = 0;
         terminalAreaSum = darkAreaSum = 0.0;
+        lambdaInitial = 0.0;
+        gamma = 0.0;
     }
 
     double hpwlInitial;
@@ -70,6 +78,8 @@ struct EplaceResult
     int    fillerCount;
     double terminalAreaSum;
     double darkAreaSum;
+    double lambdaInitial;
+    double gamma;
 
     vector<double> hpwlHistory;    // 每轮 HPWL
     vector<double> tauHistory;     // 每轮 τ

@@ -61,6 +61,7 @@ static string datasetName(const string &auxPath)
  *   --step-fraction <s>          单轮最大位移 / Bin 宽度（默认 0.5）
  *   --lambda <v>                 固定密度权重（默认自动初始化并动态更新）
  *   --trace                      打印每轮 HPWL / τ / λ
+ *   --csv <file>                 追加一行结果到 CSV
  *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
@@ -317,6 +318,33 @@ int main(int argc, char *argv[])
         cout << "tau: " << res.tauFinal << endl;
         cout << "iterations: " << res.iterations << endl;
         cout << "time_s: " << res.seconds << endl;
+
+        const string csvPath = optValue(argc, argv, "--csv", "");
+        if (!csvPath.empty())
+        {
+            ofstream csv(csvPath.c_str(), ios::app);
+            if (!csv.is_open())
+            {
+                cerr << "无法写入 CSV: " << csvPath << endl;
+                return 1;
+            }
+            if (csv.tellp() == 0)
+                csv << "dataset,hpwl_initial,hpwl,tau_initial,tau,"
+                       "filler_count,particle_count,gamma,lambda_initial,"
+                       "iterations,time_s,out_of_core\n";
+            csv << datasetName_ << ","
+                << (long long)res.hpwlInitial << ","
+                << (long long)res.hpwlFinal << ","
+                << res.tauInitial << ","
+                << res.tauFinal << ","
+                << res.fillerCount << ","
+                << res.particleCount << ","
+                << res.gamma << ","
+                << res.lambdaInitial << ","
+                << res.iterations << ","
+                << res.seconds << ","
+                << PLACEMENT::countOutOfCore(*placedata) << "\n";
+        }
     }
 
     if (!savePath.empty())

@@ -200,31 +200,48 @@ def plot_summary_bars():
         return
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
-    x = range(len(names))
     width = 0.36
+    result_color = "#2a78d6"
 
-    hpwl0 = [float(by_name[n]["hpwl_initial"]) / 1e6 for n in names]
-    hpwl1 = [float(by_name[n]["hpwl"]) / 1e6 for n in names]
+    # thin1 的 HPWL 只有几十，混进百万量级的柱状图会变成 0；
+    # 它的密度数据本身也无效，HPWL 面板只画 adaptec1/adaptec4。
+    names_hpwl = [n for n in names
+                  if float(by_name[n]["hpwl_initial"]) >= 1e6]
+    xh = range(len(names_hpwl))
+    hpwl0 = [float(by_name[n]["hpwl_initial"]) / 1e6 for n in names_hpwl]
+    hpwl1 = [float(by_name[n]["hpwl"]) / 1e6 for n in names_hpwl]
+
+    axes[0].bar([i - width / 2 for i in xh], hpwl0, width,
+                color="#c3c2b7", label="任务4 初值")
+    axes[0].bar([i + width / 2 for i in xh], hpwl1, width,
+                color=result_color, label="任务5 结果")
+    axes[0].set_xticks(list(xh))
+    axes[0].set_xticklabels(names_hpwl)
+    axes[0].set_title("HPWL（百万，thin1 量级过小未画）")
+    axes[0].legend(frameon=False)
+    for i, (a, b) in enumerate(zip(hpwl0, hpwl1)):
+        axes[0].text(i - width / 2, a, "%.1f" % a,
+                     ha="center", va="bottom", fontsize=8, color=INK_2)
+        axes[0].text(i + width / 2, b, "%.1f" % b,
+                     ha="center", va="bottom", fontsize=8, color=INK_2)
+
+    x = range(len(names))
     tau0 = [float(by_name[n]["tau_initial"]) for n in names]
     tau1 = [float(by_name[n]["tau"]) for n in names]
-
-    axes[0].bar([i - width / 2 for i in x], hpwl0, width,
-                color="#c3c2b7", label="任务4 初值")
-    axes[0].bar([i + width / 2 for i in x], hpwl1, width,
-                color=[COLORS[n] for n in names], label="任务5 结果")
-    axes[0].set_xticks(list(x))
-    axes[0].set_xticklabels(names)
-    axes[0].set_title("HPWL（百万）")
-    axes[0].legend(frameon=False)
 
     axes[1].bar([i - width / 2 for i in x], tau0, width,
                 color="#c3c2b7", label="初值 τ")
     axes[1].bar([i + width / 2 for i in x], tau1, width,
-                color=[COLORS[n] for n in names], label="结果 τ")
+                color=result_color, label="结果 τ")
     axes[1].set_xticks(list(x))
     axes[1].set_xticklabels(names)
     axes[1].set_title("密度溢出率 τ")
     axes[1].legend(frameon=False)
+    for i, (a, b) in enumerate(zip(tau0, tau1)):
+        axes[1].text(i - width / 2, a, "%.3f" % a,
+                     ha="center", va="bottom", fontsize=8, color=INK_2)
+        axes[1].text(i + width / 2, b, "%.3f" % b,
+                     ha="center", va="bottom", fontsize=8, color=INK_2)
 
     for ax in axes:
         style_axes(ax)

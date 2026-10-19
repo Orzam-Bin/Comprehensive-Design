@@ -1,0 +1,2 @@
+dataset,hpwl_initial,hpwl,tau_initial,tau,filler_count,particle_count,gamma,lambda_initial,iterations,time_s,out_of_core
+adaptec1,98832553,97170993,0.883627,0.882275,28962,239866,2.08594,4.90865e-10,200,36.0783,0

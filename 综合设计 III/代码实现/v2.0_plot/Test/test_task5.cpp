@@ -20,6 +20,7 @@
 #include "../MyPlace/density.h"
 #include "../MyPlace/dct.h"
 #include "../MyPlace/density_grad.h"
+#include "../MyPlace/wirelength.h"
 
 #include <cmath>
 #include <cstdio>
@@ -465,6 +466,94 @@ void testDensityField()
 }
 
 // ---------------------------------------------------------------------------
+// #8 LSE 平滑线长与梯度
+// ---------------------------------------------------------------------------
+void testLseWirelength()
+{
+    printf("\n== LSE 线长 ==\n");
+
+    PlaceData db;
+    db.moduleCount = 3;
+
+    Module *a = new Module(0, "a", 1.0f, 1.0f);
+    Module *b = new Module(1, "b", 1.0f, 1.0f);
+    Module *c = new Module(2, "c", 1.0f, 1.0f);
+    a->center = POS_2D(0.0f, 0.0f);
+    b->center = POS_2D(4.0f, 1.0f);
+    c->center = POS_2D(10.0f, 2.0f);
+    db.Nodes.push_back(a);
+    db.Nodes.push_back(b);
+    db.Nodes.push_back(c);
+
+    Net *net = new Net();
+    Pin *pa = new Pin(); pa->module = a; pa->net = net; pa->offset = POS_2D(0.0f, 0.0f);
+    Pin *pb = new Pin(); pb->module = b; pb->net = net; pb->offset = POS_2D(0.0f, 0.0f);
+    Pin *pc = new Pin(); pc->module = c; pc->net = net; pc->offset = POS_2D(0.0f, 0.0f);
+    net->netPins.push_back(pa);
+    net->netPins.push_back(pb);
+    net->netPins.push_back(pc);
+    db.Nets.push_back(net);
+
+    // γ 很小时 LSE 应逼近精确 HPWL：x 跨度 10，y 跨度 2 => 12
+    // 注意：y 取 0/1/2，避免并列最小值带来的 γ·ln(k) 偏置。
+    checkNear(PLACEMENT::lseNetHPWL(net, 1e-3), 12.0, 1e-5,
+              "γ=1e-3 时 LSE ≈ 精确 HPWL");
+
+    const double gamma = 0.5;
+    vector<POS_2D> centers;
+    centers.push_back(a->center);
+    centers.push_back(b->center);
+    centers.push_back(c->center);
+
+    vector<double> gx, gy;
+    PLACEMENT::lseWirelengthGradient(db, centers, gamma, gx, gy);
+
+    // 有限差分逐个模块验证解析梯度
+    // 位置存成 float（ULP 在 10 附近约 1e-6），eps 太小会让差分被舍入误差污染；
+    // 取 1e-2 后，截断误差 ~eps²/γ² 与舍入误差都在 1e-4 量级。
+    const double eps = 1e-2;
+    double maxErr = 0.0;
+
+    for (int i = 0; i < 3; ++i)
+    {
+        // x 方向
+        Module *m = db.Nodes[i];
+        const double oldX = m->center.x;
+        centers[i].x = (float)(oldX + eps);
+        m->center.x = (float)(oldX + eps);
+        const double plusX = PLACEMENT::lseTotalHPWL(db, gamma);
+        centers[i].x = (float)(oldX - eps);
+        m->center.x = (float)(oldX - eps);
+        const double minusX = PLACEMENT::lseTotalHPWL(db, gamma);
+        m->center.x = (float)oldX;
+        centers[i].x = (float)oldX;
+
+        const double fdX = (plusX - minusX) / (2.0 * eps);
+        maxErr = max(maxErr, fabs(fdX - gx[i]));
+
+        // y 方向
+        const double oldY = m->center.y;
+        centers[i].y = (float)(oldY + eps);
+        m->center.y = (float)(oldY + eps);
+        const double plusY = PLACEMENT::lseTotalHPWL(db, gamma);
+        centers[i].y = (float)(oldY - eps);
+        m->center.y = (float)(oldY - eps);
+        const double minusY = PLACEMENT::lseTotalHPWL(db, gamma);
+        m->center.y = (float)oldY;
+        centers[i].y = (float)oldY;
+
+        const double fdY = (plusY - minusY) / (2.0 * eps);
+        maxErr = max(maxErr, fabs(fdY - gy[i]));
+    }
+
+    checkNear(maxErr, 0.0, 1e-3, "LSE 梯度与有限差分一致");
+
+    delete pa; delete pb; delete pc;
+    delete net;
+    delete a; delete b; delete c;
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -529,6 +618,7 @@ int main()
     testFillersAndTau();
     testDct();
     testDensityField();
+    testLseWirelength();
     testEplaceSkeleton();
 
     printf("\n==============\n");

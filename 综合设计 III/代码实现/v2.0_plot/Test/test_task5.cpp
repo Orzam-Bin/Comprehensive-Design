@@ -15,6 +15,8 @@
 
 #include "../Common/common.h"
 #include "../Common/objects.h"
+#include "../MyPlace/myplace.h"
+#include "../MyPlace/eplace.h"
 
 #include <cmath>
 #include <cstdio>
@@ -85,6 +87,58 @@ void testBasicTypes()
     check(net.netPins.empty(), "Net 初始为空");
 }
 
+// ---------------------------------------------------------------------------
+// #3 骨架：eplace() 必须是一次无害空跑。
+// 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
+// ---------------------------------------------------------------------------
+void testEplaceSkeleton()
+{
+    printf("\n== ePlace 骨架 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    Module *a = new Module(0, "a", 10.0f, 10.0f);
+    a->coor   = POS_2D(10.0f, 10.0f);
+    a->center = POS_2D(15.0f, 15.0f);
+    Module *b = new Module(1, "b", 10.0f, 10.0f);
+    b->coor   = POS_2D(60.0f, 10.0f);
+    b->center = POS_2D(65.0f, 15.0f);
+    db.Nodes.push_back(a);
+    db.Nodes.push_back(b);
+
+    Net *net = new Net();
+    Pin *p1 = new Pin();
+    Pin *p2 = new Pin();
+    p1->module = a; p1->net = net; p1->offset = POS_2D(0.0f, 0.0f);
+    p2->module = b; p2->net = net; p2->offset = POS_2D(0.0f, 0.0f);
+    net->netPins.push_back(p1);
+    net->netPins.push_back(p2);
+    db.Nets.push_back(net);
+
+    const double before = PLACEMENT::calcTotalHPWL(db);
+    const POS_2D aBefore = a->coor;
+    const POS_2D bBefore = b->coor;
+
+    PLACEMENT::EplaceOptions opt;
+    PLACEMENT::EplaceResult  res;
+    PLACEMENT::eplace(db, opt, res);
+
+    checkNear(before, 50.0, 1e-9, "构造的最小布局 HPWL = 50");
+    checkNear(res.hpwlInitial, before, 1e-9, "骨架记录 hpwlInitial");
+    checkNear(res.hpwlFinal, before, 1e-9, "骨架不改变 HPWL");
+    check(res.iterations == 0, "骨架阶段 iterations = 0");
+    check(a->coor.x == aBefore.x && a->coor.y == aBefore.y, "骨架不移动单元 a");
+    check(b->coor.x == bBefore.x && b->coor.y == bBefore.y, "骨架不移动单元 b");
+
+    delete p1;
+    delete p2;
+    delete net;
+    delete a;
+    delete b;
+}
+
 } // anonymous namespace
 
 int main()
@@ -93,6 +147,7 @@ int main()
     printf("==============\n");
 
     testBasicTypes();
+    testEplaceSkeleton();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

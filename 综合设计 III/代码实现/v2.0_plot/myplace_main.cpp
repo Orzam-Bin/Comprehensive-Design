@@ -1,6 +1,7 @@
 #include "myplace.h"
 #include "placedata.h"
 #include "bookshelf.h"
+#include "eplace.h"
 #include <iostream>
 using namespace std;
 
@@ -50,6 +51,14 @@ static string datasetName(const string &auxPath)
  *   --dataset <name>  结果行的数据集标签（默认从 .aux 文件名推）
  *   --save <file>     把布局结果写成 .pl
  *
+ * 任务5 选项（必须显式指定 --eplace，不能与任务4 算法选项混用）：
+ *   --eplace                     跑 ePlace 全局布局
+ *   --eplace-init quad|pl|<file> 初值来源（默认 quad：任务4 二次方程）
+ *   --bins <N>                   Bin 网格边长（默认 512）
+ *   --target-density <d>         目标密度（默认 0.8）
+ *   --max-iter <N>               最大迭代次数（默认 500）
+ *   --trace                      打印每轮 HPWL / τ / λ
+ *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
  *
@@ -86,8 +95,15 @@ int main(int argc, char *argv[])
     const bool wantRandom  = hasFlag(argc, argv, "--random");
     const bool wantQuad    = hasFlag(argc, argv, "--quad");
     const bool wantCluster = hasFlag(argc, argv, "--cluster");
+    const bool wantEplace  = hasFlag(argc, argv, "--eplace");
 
-    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster)
+    if (wantEplace && (wantHPWL || wantRandom || wantQuad || wantCluster))
+    {
+        cerr << "--eplace 不能与任务4 的 --hpwl/--random/--quad/--cluster 同时使用" << endl;
+        return 1;
+    }
+
+    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace)
         return 0;                       // 默认路径：到 SUMMARIES 为止，逐字节对齐参考输出
 
     const unsigned seed = (unsigned)strtoul(
@@ -95,10 +111,13 @@ int main(int argc, char *argv[])
     const string datasetName_ = optValue(argc, argv, "--dataset", datasetName(auxPath));
     const string savePath     = optValue(argc, argv, "--save", "");
 
-    cout << "--- TASK4 ---" << endl;
-    cout << "dataset: " << datasetName_ << endl;
-    cout << "seed: " << seed << endl;
-    cout << "hpwl_initial: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+    if (!wantEplace)
+    {
+        cout << "--- TASK4 ---" << endl;
+        cout << "dataset: " << datasetName_ << endl;
+        cout << "seed: " << seed << endl;
+        cout << "hpwl_initial: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+    }
 
     const bool doRandom  = wantRandom;
     const bool doQuad    = wantQuad;
@@ -185,6 +204,85 @@ int main(int argc, char *argv[])
                 cout << " " << res.clusterHistory[i];
             cout << endl;
         }
+    }
+
+    if (wantEplace)
+    {
+        PLACEMENT::EplaceOptions opt;
+
+        const string binsStr = optValue(argc, argv, "--bins", "");
+        if (!binsStr.empty())
+        {
+            int bins = atoi(binsStr.c_str());
+            if (bins <= 0)
+            {
+                cerr << "--bins 必须是正整数" << endl;
+                return 1;
+            }
+            opt.binsX = opt.binsY = bins;
+        }
+
+        const string densityStr = optValue(argc, argv, "--target-density", "");
+        if (!densityStr.empty()) opt.targetDensity = atof(densityStr.c_str());
+        if (!(opt.targetDensity > 0.0 && opt.targetDensity <= 1.0))
+        {
+            cerr << "--target-density 必须在 (0, 1] 内" << endl;
+            return 1;
+        }
+
+        const string iterStr = optValue(argc, argv, "--max-iter", "");
+        if (!iterStr.empty()) opt.maxIterations = atoi(iterStr.c_str());
+        if (opt.maxIterations < 0)
+        {
+            cerr << "--max-iter 不能为负数" << endl;
+            return 1;
+        }
+
+        opt.trace = hasFlag(argc, argv, "--trace");
+
+        const string initMode = optValue(argc, argv, "--eplace-init", "quad");
+        double initSeconds = 0.0;
+
+        if (initMode == "quad")
+        {
+            // 任务4 二次方程布局作为初值；与 --quad 分开，避免同一进程跑两遍
+            PLACEMENT::QuadraticOptions qopt;
+            PLACEMENT::PlacementResult qres;
+            clock_t tInit = clock();
+            PLACEMENT::quadraticPlacement(*placedata, qopt, qres);
+            initSeconds = (double)(clock() - tInit) / CLOCKS_PER_SEC;
+        }
+        else if (initMode == "pl")
+        {
+            // 已经由正常解析流程从 .aux 指定的 .pl 读入，无需额外动作
+        }
+        else
+        {
+            if (ReadPLFile(initMode, *placedata) != 0)
+            {
+                cerr << "无法读取 ePlace 初值文件: " << initMode << endl;
+                return 1;
+            }
+        }
+
+        cout << "--- TASK5 ---" << endl;
+        cout << "dataset: " << datasetName_ << endl;
+        cout << "eplace_init: " << initMode << endl;
+        cout << "eplace_init_time_s: " << initSeconds << endl;
+        cout << "bins: " << opt.binsX << " x " << opt.binsY << endl;
+        cout << "target_density: " << opt.targetDensity << endl;
+        cout << "max_iter: " << opt.maxIterations << endl;
+        cout << "hpwl_initial: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+
+        PLACEMENT::EplaceResult res;
+        clock_t t0 = clock();
+        PLACEMENT::eplace(*placedata, opt, res);
+        res.seconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
+
+        cout << "algorithm: eplace" << endl;
+        cout << "hpwl: " << (long long)PLACEMENT::calcTotalHPWL(*placedata) << endl;
+        cout << "iterations: " << res.iterations << endl;
+        cout << "time_s: " << res.seconds << endl;
     }
 
     if (!savePath.empty())

@@ -33,6 +33,7 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/clustering.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/eplace.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/density.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
 )
@@ -74,6 +75,7 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/clustering.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/eplace.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/density.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
 )
 target_link_libraries(task5_tests ${FFTW3_LIBRARY})
 add_test(NAME task5_unit_tests COMMAND task5_tests)

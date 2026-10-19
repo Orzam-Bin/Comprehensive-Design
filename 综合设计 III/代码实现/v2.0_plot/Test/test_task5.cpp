@@ -18,6 +18,7 @@
 #include "../MyPlace/myplace.h"
 #include "../MyPlace/eplace.h"
 #include "../MyPlace/density.h"
+#include "../MyPlace/dct.h"
 
 #include <cmath>
 #include <cstdio>
@@ -266,6 +267,73 @@ void testFillersAndTau()
 }
 
 // ---------------------------------------------------------------------------
+// #6 DCT：正逆变换 + 直接 O(N²) 逐项公式
+// ---------------------------------------------------------------------------
+void testDct()
+{
+    printf("\n== DCT ==\n");
+
+    const double pi = acos(-1.0);
+
+    // ---- 4×4：与逐项公式逐系数比对 ----
+    {
+        const int nx = 4, ny = 4;
+        PLACEMENT::Dct2D dct(nx, ny);
+
+        vector<double> x((size_t)nx * ny);
+        for (int iy = 0; iy < ny; ++iy)
+            for (int ix = 0; ix < nx; ++ix)
+                x[(size_t)iy * nx + ix] = 0.37 * (ix + 1) - 0.21 * (iy + 2) + 0.05 * ix * iy;
+
+        vector<double> y(x.size()), z(x.size());
+        dct.forward(x, y);
+        dct.inverse(y, z);
+
+        double maxRoundTrip = 0.0;
+        for (size_t i = 0; i < x.size(); ++i)
+            maxRoundTrip = max(maxRoundTrip, fabs(z[i] - x[i]));
+        checkNear(maxRoundTrip, 0.0, 1e-10, "4×4 正逆变换还原");
+
+        double maxDirect = 0.0;
+        for (int ky = 0; ky < ny; ++ky)
+        {
+            for (int kx = 0; kx < nx; ++kx)
+            {
+                double ref = 0.0;
+                for (int iy = 0; iy < ny; ++iy)
+                    for (int ix = 0; ix < nx; ++ix)
+                        ref += x[(size_t)iy * nx + ix]
+                             * cos(pi * (ix + 0.5) * kx / nx)
+                             * cos(pi * (iy + 0.5) * ky / ny);
+                ref *= 4.0;   // 两个维度各贡献因子 2
+
+                maxDirect = max(maxDirect,
+                                fabs(y[(size_t)ky * nx + kx] - ref));
+            }
+        }
+        checkNear(maxDirect, 0.0, 1e-9, "4×4 DCT 与逐项公式一致");
+    }
+
+    // ---- 非方阵：8×5 正逆变换 ----
+    {
+        const int nx = 8, ny = 5;
+        PLACEMENT::Dct2D dct(nx, ny);
+        vector<double> x((size_t)nx * ny);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = sin(0.1 * (double)i) + 0.3 * cos(0.07 * (double)i);
+
+        vector<double> y(x.size()), z(x.size());
+        dct.forward(x, y);
+        dct.inverse(y, z);
+
+        double maxErr = 0.0;
+        for (size_t i = 0; i < x.size(); ++i)
+            maxErr = max(maxErr, fabs(z[i] - x[i]));
+        checkNear(maxErr, 0.0, 1e-10, "8×5 正逆变换还原");
+    }
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -328,6 +396,7 @@ int main()
     testBinGrid();
     testTerminalAndDark();
     testFillersAndTau();
+    testDct();
     testEplaceSkeleton();
 
     printf("\n==============\n");

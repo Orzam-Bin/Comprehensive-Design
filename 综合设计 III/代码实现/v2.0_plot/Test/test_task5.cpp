@@ -19,6 +19,7 @@
 #include "../MyPlace/eplace.h"
 #include "../MyPlace/density.h"
 #include "../MyPlace/dct.h"
+#include "../MyPlace/density_grad.h"
 
 #include <cmath>
 #include <cstdio>
@@ -334,6 +335,136 @@ void testDct()
 }
 
 // ---------------------------------------------------------------------------
+// #7 密度场 / 泊松电势 / 电场
+// ---------------------------------------------------------------------------
+void testDensityField()
+{
+    printf("\n== 密度场 / 电势 / 电场 ==\n");
+
+    const int nx = 8, ny = 8;
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D((float)nx, (float)ny);
+
+    PLACEMENT::BinGrid grid;
+    PLACEMENT::buildBinGrid(db, nx, ny, grid);
+    PLACEMENT::Dct2D dct(nx, ny);
+
+    vector<double> nodeArea(grid.binCount(), 0.0);
+    vector<double> fillerArea(grid.binCount(), 0.0);
+    vector<double> rho, phi, fx, fy;
+
+    // ---- 均匀密度：扣除均值后电势/电场应为 0 ----
+    fill(nodeArea.begin(), nodeArea.end(), 1.0);
+    PLACEMENT::buildDensityField(grid, nodeArea, fillerArea, rho);
+    PLACEMENT::solvePoisson(grid, rho, dct, phi);
+    PLACEMENT::computeField(grid, phi, fx, fy);
+
+    double maxField = 0.0;
+    for (size_t i = 0; i < fx.size(); ++i)
+        maxField = max(maxField, max(fabs(fx[i]), fabs(fy[i])));
+    checkNear(maxField, 0.0, 1e-9, "均匀密度：电场为 0");
+
+    // ---- 非均匀密度：验证离散泊松方程 -∇²φ = ρ - mean(ρ) ----
+    for (int i = 0; i < (int)nodeArea.size(); ++i)
+        nodeArea[i] = 1.0 + 0.3 * sin(0.4 * (double)i);
+
+    PLACEMENT::buildDensityField(grid, nodeArea, fillerArea, rho);
+    PLACEMENT::solvePoisson(grid, rho, dct, phi);
+
+    double meanRho = PLACEMENT::sumVector(rho) / (double)rho.size();
+    double maxLapErr = 0.0;
+    for (int iy = 0; iy < ny; ++iy)
+    {
+        for (int ix = 0; ix < nx; ++ix)
+        {
+            const int idx = grid.index(ix, iy);
+            const int xl = (ix == 0) ? ix : ix - 1;            // 镜像 Neumann
+            const int xr = (ix == nx - 1) ? ix : ix + 1;
+            const int yl = (iy == 0) ? iy : iy - 1;
+            const int yr = (iy == ny - 1) ? iy : iy + 1;
+
+            const double lap =
+                (phi[grid.index(xr, iy)] - 2.0 * phi[idx] + phi[grid.index(xl, iy)])
+                    / (grid.binW * grid.binW)
+              + (phi[grid.index(ix, yr)] - 2.0 * phi[idx] + phi[grid.index(ix, yl)])
+                    / (grid.binH * grid.binH);
+
+            maxLapErr = max(maxLapErr, fabs(lap + (rho[idx] - meanRho)));
+        }
+    }
+    checkNear(maxLapErr, 0.0, 1e-8, "-∇²φ = ρ - mean(ρ)");
+
+    // ---- 两个正电荷：梯度方向必须把它们推开 ----
+    // 两个 1×1 电荷分别正好落在一个 Bin 内
+    vector<POS_2D> centers(2);
+    centers[0] = POS_2D(2.5f, 3.5f);
+    centers[1] = POS_2D(5.5f, 3.5f);
+    vector<double> widths(2, 1.0), heights(2, 1.0), areas(2, 1.0);
+
+    PLACEMENT::accumulateParticles(centers, widths, heights, grid, nodeArea);
+    fill(fillerArea.begin(), fillerArea.end(), 0.0);
+    PLACEMENT::buildDensityField(grid, nodeArea, fillerArea, rho);
+    PLACEMENT::solvePoisson(grid, rho, dct, phi);
+    PLACEMENT::computeField(grid, phi, fx, fy);
+
+    const double leftFx  = PLACEMENT::sampleBilinear(grid, fx, 2.5, 3.5);
+    const double rightFx = PLACEMENT::sampleBilinear(grid, fx, 5.5, 3.5);
+    check(leftFx > 0.0,  "左电荷处 ∇φ 指向右（梯度下降会向左推开）");
+    check(rightFx < 0.0, "右电荷处 ∇φ 指向左（梯度下降会向右推开）");
+
+    vector<double> gx, gy;
+    PLACEMENT::computeDensityGradient(grid, fx, fy, centers, areas, gx, gy);
+    check(gx[0] > 0.0 && gx[1] < 0.0, "密度梯度把两个正电荷推开");
+
+    // ---- 能量梯度的有限差分检查 ----
+    // 把左侧电荷放在 Bin 边界上，移动它会线性改变两个 Bin 的面积分配，
+    // 这样 D(x) 在 eps 尺度内是光滑的、有限的差分才有意义。
+    vector<POS_2D> fdCenters(2);
+    fdCenters[0] = POS_2D(2.0f, 3.5f);
+    fdCenters[1] = POS_2D(5.5f, 3.5f);
+
+    vector<double> fdWidths(2, 1.0), fdHeights(2, 1.0), fdAreas(2, 1.0);
+    vector<double> naBase;
+    PLACEMENT::accumulateParticles(fdCenters, fdWidths, fdHeights, grid, naBase);
+    fill(fillerArea.begin(), fillerArea.end(), 0.0);
+
+    vector<double> rhoBase, phiBase, fieldXBase, fieldYBase;
+    PLACEMENT::buildDensityField(grid, naBase, fillerArea, rhoBase);
+    PLACEMENT::solvePoisson(grid, rhoBase, dct, phiBase);
+    PLACEMENT::computeField(grid, phiBase, fieldXBase, fieldYBase);
+    vector<double> gxBase, gyBase;
+    // 用离散能量的精确梯度做对照；场插值版本只用于物理方向检查。
+    PLACEMENT::computeDensityGradientExact(grid, phiBase, fdCenters,
+                                           fdWidths, fdHeights, gxBase, gyBase);
+
+    const double eps = 1e-3;
+    const double energyPlus = [&]() {
+        vector<POS_2D> c = fdCenters;
+        c[0].x = (float)(fdCenters[0].x + eps);
+        vector<double> na, r, p;
+        PLACEMENT::accumulateParticles(c, fdWidths, fdHeights, grid, na);
+        PLACEMENT::buildDensityField(grid, na, fillerArea, r);
+        PLACEMENT::solvePoisson(grid, r, dct, p);
+        return PLACEMENT::densityEnergy(grid, r, p);
+    }();
+    const double energyMinus = [&]() {
+        vector<POS_2D> c = fdCenters;
+        c[0].x = (float)(fdCenters[0].x - eps);
+        vector<double> na, r, p;
+        PLACEMENT::accumulateParticles(c, fdWidths, fdHeights, grid, na);
+        PLACEMENT::buildDensityField(grid, na, fillerArea, r);
+        PLACEMENT::solvePoisson(grid, r, dct, p);
+        return PLACEMENT::densityEnergy(grid, r, p);
+    }();
+
+    const double fdGrad = (energyPlus - energyMinus) / (2.0 * eps);
+    const double tolerance = 0.05 * fabs(gxBase[0]) + 1e-9;
+    checkNear(fdGrad, gxBase[0], tolerance,
+              "密度能量梯度与有限差分一致（相对误差 < 5%）");
+}
+
+// ---------------------------------------------------------------------------
 // #3 骨架：eplace() 必须是一次无害空跑。
 // 用两个单元、一个 2-pin 网络构造最小 PlaceData（HPWL = 50）。
 // ---------------------------------------------------------------------------
@@ -397,6 +528,7 @@ int main()
     testTerminalAndDark();
     testFillersAndTau();
     testDct();
+    testDensityField();
     testEplaceSkeleton();
 
     printf("\n==============\n");

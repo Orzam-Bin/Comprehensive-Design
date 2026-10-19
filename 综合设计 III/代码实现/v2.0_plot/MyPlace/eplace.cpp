@@ -1,5 +1,7 @@
 #include "eplace.h"
 #include "density.h"
+#include "density_grad.h"
+#include "dct.h"
 
 #include <iostream>
 
@@ -80,6 +82,23 @@ void eplace(PlaceData &db, const EplaceOptions &opt, EplaceResult &res)
         cout << "filler_area_sum: " << sumVector(fillerBinArea) << endl;
         cout << "particle_count: " << res.particleCount << endl;
         cout << "tau_initial: " << res.tauInitial << endl;
+
+        // 阶段 #7：在真实数据上走一遍密度场 → DCT → 电势 → 电场。
+        // 这一步只做数值自检，不移动单元。
+        Dct2D dct(grid.nx, grid.ny);
+        vector<double> rho, phi, fieldX, fieldY;
+        buildDensityField(grid, nodeArea, fillerBinArea, rho);
+        solvePoisson(grid, rho, dct, phi);
+        computeField(grid, phi, fieldX, fieldY);
+
+        double maxAbsField = 0.0;
+        for (size_t b = 0; b < fieldX.size(); ++b)
+        {
+            maxAbsField = max(maxAbsField, fabs(fieldX[b]));
+            maxAbsField = max(maxAbsField, fabs(fieldY[b]));
+        }
+        cout << "rho_sum: " << sumVector(rho) << endl;
+        cout << "max_abs_field: " << maxAbsField << endl;
     }
 
     // 骨架阶段：位置不动，只记录初始/最终线长。

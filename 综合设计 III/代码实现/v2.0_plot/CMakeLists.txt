@@ -38,6 +38,9 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/render.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/gdsii.cpp
 )
 include_directories (
     ${PROJECT_SOURCE_DIR}/MyPlace
@@ -83,3 +86,17 @@ add_executable(
 )
 target_link_libraries(task5_tests ${FFTW3_LIBRARY})
 add_test(NAME task5_unit_tests COMMAND task5_tests)
+
+# ---- 任务6 单元测试 ----
+# 先只验证 CImg/BMP 可用；后续 commit 再把 transform / render / plot 源加进来。
+# 只链接 CImg 需要的系统库，不引入 libpng 等新依赖。
+add_executable(
+    task6_tests
+    ${PROJECT_SOURCE_DIR}/Test/test_task6.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/render.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/gdsii.cpp
+)
+target_link_libraries(task6_tests "-lpthread -lm -ldl -lX11")
+add_test(NAME task6_unit_tests COMMAND task6_tests)

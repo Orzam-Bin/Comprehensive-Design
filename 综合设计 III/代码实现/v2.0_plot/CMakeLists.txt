@@ -83,3 +83,13 @@ add_executable(
 )
 target_link_libraries(task5_tests ${FFTW3_LIBRARY})
 add_test(NAME task5_unit_tests COMMAND task5_tests)
+
+# ---- 任务6 单元测试 ----
+# 先只验证 CImg/BMP 可用；后续 commit 再把 transform / render / plot 源加进来。
+# 只链接 CImg 需要的系统库，不引入 libpng 等新依赖。
+add_executable(
+    task6_tests
+    ${PROJECT_SOURCE_DIR}/Test/test_task6.cpp
+)
+target_link_libraries(task6_tests "-lpthread -lm -ldl -lX11")
+add_test(NAME task6_unit_tests COMMAND task6_tests)

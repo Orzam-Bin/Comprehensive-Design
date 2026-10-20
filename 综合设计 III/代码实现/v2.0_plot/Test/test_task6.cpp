@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cmath>
 #include <string>
+#include <vector>
 
 using namespace cimg_library;
 
@@ -514,6 +515,51 @@ void testDensity()
     img3.load_bmp(path3.c_str());
     checkPixel(img3, 110, 110, PLOT::COLOR_CORE, "关闭密度后核心区恢复底色");
 }
+
+// ---------------------------------------------------------------------------
+// #9 高分辨率：2000 px 画布 + 1 万个单元
+// ---------------------------------------------------------------------------
+void testHighResolution()
+{
+    printf("\n== 高分辨率 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(1000.0f, 1000.0f);
+
+    std::vector<Module> cells;
+    cells.reserve(10000);
+    for (int i = 0; i < 10000; ++i)
+    {
+        Module m(i, "c", 1.0f, 1.0f);
+        m.coor = POS_2D((float)((i % 100) * 10), (float)((i / 100) * 10));
+        m.center = POS_2D(m.coor.x + 0.5f, m.coor.y + 0.5f);
+        cells.push_back(m);
+    }
+    for (size_t i = 0; i < cells.size(); ++i)
+        db.Nodes.push_back(&cells[i]);
+
+    PLOT::PlotOptions opt;
+    opt.imageWidth = 2000;
+    opt.margin = 10.0;
+    opt.drawRows = false;
+    opt.drawLegend = false;
+    opt.title = "large";
+
+    const std::string path = "/tmp/myplace_task6_large.bmp";
+    std::remove(path.c_str());
+
+    PLOT::PlotResult res;
+    check(PLOT::plotPlacement(db, path, opt, &res) == 0, "高分辨率绘图返回 0");
+    check(res.imageW == 2000 && res.imageH == 2000, "2000x2000 画布");
+    check(res.nodesDrawn == 10000, "1 万个单元全部绘制");
+    check(res.seconds < 5.0, "1 万单元绘图耗时 < 5 s");
+
+    CImg<unsigned char> img;
+    img.load_bmp(path.c_str());
+    check((int)img.width() == 2000 && (int)img.height() == 2000,
+          "高分辨率 BMP 尺寸正确");
+}
 } // namespace
 
 int main()
@@ -526,6 +572,7 @@ int main()
     testNodesAndTypes();
     testNetsAndAnnotations();
     testDensity();
+    testHighResolution();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

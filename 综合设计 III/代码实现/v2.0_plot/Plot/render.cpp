@@ -56,9 +56,9 @@ inline void fillRect(CImg<unsigned char> &img, const PixelRect &pr,
         unsigned char *base = data + (size_t)c * plane;
         for (int y = y1; y <= y2; ++y)
         {
-            const size_t row = (size_t)y * (size_t)w;
-            for (int x = x1; x <= x2; ++x)
-                base[row + (size_t)x] = color[c];
+            unsigned char *row = base + (size_t)y * (size_t)w;
+            // 一行在平面内是连续的，用 fill 比逐像素写更快
+            std::fill(row + x1, row + x2 + 1, color[c]);
         }
     }
 }

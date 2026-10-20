@@ -288,6 +288,62 @@ void testCanvasStaticLayers()
           m.center.x == beforeCx && m.center.y == beforeCy,
           "绘图前后坐标与 center 不变");
 }
+
+// ---------------------------------------------------------------------------
+// #5 节点、终端与宏单元
+// ---------------------------------------------------------------------------
+void testNodesAndTypes()
+{
+    printf("\n== 节点、终端与宏单元 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    Module standard(0, "std", 20.0f, 20.0f);
+    standard.coor = POS_2D(10.0f, 10.0f);
+    db.Nodes.push_back(&standard);
+
+    Module macro(1, "macro", 10.0f, 10.0f);
+    macro.isMacro = true;
+    macro.coor = POS_2D(50.0f, 50.0f);
+    db.Nodes.push_back(&macro);
+
+    Module terminal(2, "term", 5.0f, 5.0f);
+    terminal.isFixed = true;
+    terminal.coor = POS_2D(90.0f, 90.0f);
+    db.Terminals.push_back(&terminal);
+
+    // 与终端同位置的标准单元：终端后画，应该覆盖它
+    Module overlapped(3, "over", 5.0f, 5.0f);
+    overlapped.coor = POS_2D(90.0f, 90.0f);
+    db.Nodes.push_back(&overlapped);
+
+    PLOT::PlotOptions opt;
+    opt.imageWidth = 220;
+    opt.margin = 10.0;
+    opt.drawRows = false;
+    opt.drawLegend = false;
+    opt.title = "types";
+
+    const std::string path = "/tmp/myplace_task6_types.bmp";
+    std::remove(path.c_str());
+
+    PLOT::PlotResult res;
+    const int rc = PLOT::plotPlacement(db, path, opt, &res);
+    check(rc == 0, "节点绘图返回 0");
+    check(res.nodesDrawn == 2, "标准单元计数 = 2");
+    check(res.macrosDrawn == 1, "宏单元计数 = 1");
+    check(res.terminalsDrawn == 1, "终端计数 = 1");
+
+    CImg<unsigned char> img;
+    img.load_bmp(path.c_str());
+
+    // scale=2, margin=10, 画布 220x220
+    checkPixel(img, 50, 170, PLOT::COLOR_STANDARD, "标准单元为蓝色");
+    checkPixel(img, 120, 100, PLOT::COLOR_MACRO, "宏单元为绿色");
+    checkPixel(img, 195, 25, PLOT::COLOR_TERMINAL, "终端为红色且覆盖同位置标准单元");
+}
 } // namespace
 
 int main()
@@ -297,6 +353,7 @@ int main()
     testPlotBounds();
     testTransform();
     testCanvasStaticLayers();
+    testNodesAndTypes();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

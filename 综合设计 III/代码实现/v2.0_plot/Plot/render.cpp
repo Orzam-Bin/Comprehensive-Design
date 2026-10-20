@@ -102,6 +102,55 @@ void drawRows(CImg<unsigned char> &img, const Transform &tf,
     }
 }
 
+/** 一个 Module 的数学矩形（coor 是左下角） */
+Rect moduleRect(const Module *m)
+{
+    if (!m) return Rect();
+    return Rect(m->coor.x, m->coor.y,
+                m->coor.x + m->width, m->coor.y + m->height);
+}
+
+/**
+ * 节点绘制顺序：标准单元 -> 宏单元 -> 终端。
+ * 宏和终端后画，重叠时不会被大量标准单元盖住。
+ */
+void drawNodes(CImg<unsigned char> &img, const Transform &tf,
+               const PlaceData &db, RenderStats *stats)
+{
+    // 1) 标准单元
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (!m || m->isMacro) continue;
+
+        fillRect(img, mathRectToPixels(tf, moduleRect(m), 1, 1),
+                 COLOR_STANDARD);
+        if (stats) stats->nodesDrawn++;
+    }
+
+    // 2) 宏单元
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (!m || !m->isMacro) continue;
+
+        fillRect(img, mathRectToPixels(tf, moduleRect(m), 1, 1),
+                 COLOR_MACRO);
+        if (stats) stats->macrosDrawn++;
+    }
+
+    // 3) 固定终端：至少 2 px，否则小 IO pad 在 1600 px 下几乎不可见
+    for (size_t i = 0; i < db.Terminals.size(); ++i)
+    {
+        const Module *m = db.Terminals[i];
+        if (!m) continue;
+
+        fillRect(img, mathRectToPixels(tf, moduleRect(m), 2, 2),
+                 COLOR_TERMINAL);
+        if (stats) stats->terminalsDrawn++;
+    }
+}
+
 void drawBorders(CImg<unsigned char> &img, const Transform &tf,
                  const PlaceData &db)
 {
@@ -137,9 +186,10 @@ int renderPlacement(const PlaceData &db, const Transform &tf,
         drawCore(img, tf, db);
         if (opt.drawRows)
             drawRows(img, tf, db, stats);
+        drawNodes(img, tf, db, stats);
         drawBorders(img, tf, db);
 
-        // 节点/终端/网络/注释在后续 commit 加入
+        // 网络/密度/注释在后续 commit 加入
 
         img.save_bmp(path.c_str());
     }

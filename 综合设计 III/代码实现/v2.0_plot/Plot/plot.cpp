@@ -102,6 +102,7 @@ int plotPlacement(const PlaceData &db, const std::string &path,
         result->bounds        = tf.bounds;
         result->transform     = tf;
         result->nodesDrawn    = stats.nodesDrawn;
+        result->macrosDrawn   = stats.macrosDrawn;
         result->terminalsDrawn = stats.terminalsDrawn;
         result->rowsDrawn     = stats.rowsDrawn;
         result->netsDrawn     = stats.netsDrawn;

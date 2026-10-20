@@ -62,8 +62,8 @@ struct PlotResult
 {
     PlotResult()
         : imageW(0), imageH(0), scale(0.0),
-          nodesDrawn(0), terminalsDrawn(0), rowsDrawn(0), netsDrawn(0),
-          seconds(0.0)
+          nodesDrawn(0), macrosDrawn(0), terminalsDrawn(0),
+          rowsDrawn(0), netsDrawn(0), seconds(0.0)
     {
     }
 
@@ -72,7 +72,8 @@ struct PlotResult
     double scale;
     Rect   bounds;
     Transform transform;
-    int    nodesDrawn;
+    int    nodesDrawn;       // 标准单元
+    int    macrosDrawn;
     int    terminalsDrawn;
     int    rowsDrawn;
     int    netsDrawn;

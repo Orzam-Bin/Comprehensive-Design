@@ -73,6 +73,7 @@ static string datasetName(const string &auxPath)
  *   --plot-crop core|bounds      绘图范围（默认 bounds）
  *   --plot-density               叠加密度热力图
  *   --plot-title <text>          覆盖自动标题
+ *   --plot-stage <name>          覆盖阶段标签（pl/quad/cluster/eplace）
  *   --plot-meta <file>           输出绘图元数据（供 Python 独立复核）
  *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
@@ -412,6 +413,11 @@ int main(int argc, char *argv[])
         else if (wantRandom)  popt.stage = "random";
         else if (!plotFrom.empty()) popt.stage = "custom";
         else                  popt.stage = "pl";
+
+        // 批量脚本用 --plot-from 读缓存结果，显式告诉标题/元数据这是哪个阶段
+        const string stageOverride = optValue(argc, argv, "--plot-stage", "");
+        if (!stageOverride.empty())
+            popt.stage = stageOverride;
 
         const string widthStr = optValue(argc, argv, "--plot-width", "");
         if (!widthStr.empty())

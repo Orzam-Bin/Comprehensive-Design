@@ -2,3 +2,6 @@
 results/placements/
 logs/
 __pycache__/
+
+# 任务6 的 BMP 中间文件不入库
+figures/task6/bmp/

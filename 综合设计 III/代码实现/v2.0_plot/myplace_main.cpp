@@ -2,6 +2,8 @@
 #include "placedata.h"
 #include "bookshelf.h"
 #include "eplace.h"
+#include "plot.h"
+#include <climits>
 #include <iostream>
 using namespace std;
 
@@ -63,6 +65,15 @@ static string datasetName(const string &auxPath)
  *   --trace                      打印每轮 HPWL / τ / λ
  *   --csv <file>                 追加一行结果到 CSV
  *
+ * 任务6 选项（后处理，可跟在任意算法后面）：
+ *   --plot <file>                输出布局图（.bmp；PNG 由批量脚本转换）
+ *   --plot-from <file>           先读入 .pl 再绘图；不能与算法选项同用
+ *   --plot-width <px>            画布宽度（默认 1600，上限 8000）
+ *   --plot-nets <N|all>          叠加前 N 条网络（默认 0）
+ *   --plot-crop core|bounds      绘图范围（默认 bounds）
+ *   --plot-density               叠加密度热力图
+ *   --plot-title <text>          覆盖自动标题
+ *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
  *
@@ -94,12 +105,16 @@ int main(int argc, char *argv[])
     MyPlacer *myplacer = new MyPlacer(placedata);
     (void)myplacer;
 
-    // ---- 任务4：初始布局实验入口 ----
+    // ---- 任务4/5/6：实验入口 ----
     const bool wantHPWL    = hasFlag(argc, argv, "--hpwl");
     const bool wantRandom  = hasFlag(argc, argv, "--random");
     const bool wantQuad    = hasFlag(argc, argv, "--quad");
     const bool wantCluster = hasFlag(argc, argv, "--cluster");
     const bool wantEplace  = hasFlag(argc, argv, "--eplace");
+
+    const string plotPath = optValue(argc, argv, "--plot", "");
+    const string plotFrom = optValue(argc, argv, "--plot-from", "");
+    const bool wantPlot   = !plotPath.empty();
 
     if (wantEplace && (wantHPWL || wantRandom || wantQuad || wantCluster))
     {
@@ -107,7 +122,21 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace)
+    if (!plotFrom.empty() && !wantPlot)
+    {
+        cerr << "--plot-from 需要同时指定 --plot <file>" << endl;
+        return 1;
+    }
+
+    if (!plotFrom.empty() &&
+        (wantHPWL || wantRandom || wantQuad || wantCluster || wantEplace))
+    {
+        cerr << "--plot-from 只用于绘制已有布局，"
+                "不能与 --hpwl/--random/--quad/--cluster/--eplace 同时使用" << endl;
+        return 1;
+    }
+
+    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace && !wantPlot)
         return 0;                       // 默认路径：到 SUMMARIES 为止，逐字节对齐参考输出
 
     const unsigned seed = (unsigned)strtoul(
@@ -115,7 +144,17 @@ int main(int argc, char *argv[])
     const string datasetName_ = optValue(argc, argv, "--dataset", datasetName(auxPath));
     const string savePath     = optValue(argc, argv, "--save", "");
 
-    if (!wantEplace)
+    // --plot-from：在绘图前读入一份现成的 .pl；它不改算法状态，也不与算法选项同用
+    if (!plotFrom.empty())
+    {
+        if (ReadPLFile(plotFrom, *placedata) != 0)
+        {
+            cerr << "无法读取布局文件: " << plotFrom << endl;
+            return 1;
+        }
+    }
+
+    if (!wantEplace && (wantHPWL || wantRandom || wantQuad || wantCluster))
     {
         cout << "--- TASK4 ---" << endl;
         cout << "dataset: " << datasetName_ << endl;
@@ -351,6 +390,84 @@ int main(int argc, char *argv[])
     {
         if (PLACEMENT::savePlacement(*placedata, savePath) == 0)
             cout << "saved: " << savePath << endl;
+    }
+
+    // ---- 任务6：布局可视化（后处理） ----
+    if (wantPlot)
+    {
+        PLOT::PlotOptions popt;
+        popt.dataset = datasetName_;
+
+        if (wantEplace)       popt.stage = "eplace";
+        else if (wantQuad)    popt.stage = "quad";
+        else if (wantCluster) popt.stage = "cluster";
+        else if (wantRandom)  popt.stage = "random";
+        else if (!plotFrom.empty()) popt.stage = "custom";
+        else                  popt.stage = "pl";
+
+        const string widthStr = optValue(argc, argv, "--plot-width", "");
+        if (!widthStr.empty())
+        {
+            int w = atoi(widthStr.c_str());
+            if (w < 64 || w > 8000)
+            {
+                cerr << "--plot-width 必须在 [64, 8000] 内" << endl;
+                return 1;
+            }
+            popt.imageWidth = w;
+        }
+
+        const string netsStr = optValue(argc, argv, "--plot-nets", "");
+        if (!netsStr.empty())
+        {
+            if (netsStr == "all")
+            {
+                popt.maxNets = INT_MAX;
+            }
+            else
+            {
+                int n = atoi(netsStr.c_str());
+                if (n < 0)
+                {
+                    cerr << "--plot-nets 必须是非负整数或 all" << endl;
+                    return 1;
+                }
+                popt.maxNets = n;
+            }
+        }
+
+        const string cropStr = optValue(argc, argv, "--plot-crop", "bounds");
+        if (cropStr == "core")       popt.cropCoreOnly = true;
+        else if (cropStr == "bounds") popt.cropCoreOnly = false;
+        else
+        {
+            cerr << "--plot-crop 只能是 core 或 bounds" << endl;
+            return 1;
+        }
+
+        popt.drawDensity = hasFlag(argc, argv, "--plot-density");
+        popt.title       = optValue(argc, argv, "--plot-title", "");
+
+        PLOT::PlotResult pres;
+        const int plotRc = PLOT::plotPlacement(*placedata, plotPath, popt, &pres);
+        if (plotRc != 0)
+        {
+            cerr << "布局图输出失败: " << plotPath << endl;
+            return 1;
+        }
+
+        cout << "--- TASK6 ---" << endl;
+        cout << "plot: " << plotPath << endl;
+        cout << "image: " << pres.imageW << " x " << pres.imageH << endl;
+        cout << "bounds: (" << pres.bounds.llx << ", " << pres.bounds.lly
+             << ") - (" << pres.bounds.urx << ", " << pres.bounds.ury << ")" << endl;
+        cout << "scale: " << pres.scale << endl;
+        cout << "nodes_drawn: " << pres.nodesDrawn << endl;
+        cout << "macros_drawn: " << pres.macrosDrawn << endl;
+        cout << "terminals_drawn: " << pres.terminalsDrawn << endl;
+        cout << "rows_drawn: " << pres.rowsDrawn << endl;
+        cout << "nets_drawn: " << pres.netsDrawn << endl;
+        cout << "plot_time_s: " << pres.seconds << endl;
     }
 
     return 0;

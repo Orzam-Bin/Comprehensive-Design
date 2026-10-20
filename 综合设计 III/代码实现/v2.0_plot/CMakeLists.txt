@@ -38,6 +38,7 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
 )
 include_directories (
     ${PROJECT_SOURCE_DIR}/MyPlace
@@ -90,6 +91,7 @@ add_test(NAME task5_unit_tests COMMAND task5_tests)
 add_executable(
     task6_tests
     ${PROJECT_SOURCE_DIR}/Test/test_task6.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
 )
 target_link_libraries(task6_tests "-lpthread -lm -ldl -lX11")
 add_test(NAME task6_unit_tests COMMAND task6_tests)

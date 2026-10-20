@@ -3,8 +3,12 @@
 #include "CImg.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
+#include <numeric>
+#include <vector>
 
 using namespace cimg_library;
 
@@ -151,6 +155,82 @@ void drawNodes(CImg<unsigned char> &img, const Transform &tf,
     }
 }
 
+inline int clampInt(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/**
+ * 网络抽样：按引脚数从大到小取前 maxNets 条。
+ * 默认 0（不画）；大设计全画会糊成黑块。
+ * 只画相邻引脚之间的线段，线宽 1 px、低不透明度。
+ */
+void drawNets(CImg<unsigned char> &img, const Transform &tf,
+              const PlaceData &db, const PlotOptions &opt, RenderStats *stats)
+{
+    if (opt.maxNets <= 0 || db.Nets.empty())
+        return;
+
+    size_t limit = (size_t)opt.maxNets;
+    if (opt.maxNets == INT_MAX && limit > 5000)
+    {
+        std::cerr << "[plot] --plot-nets all 在网络数 > 5000 时退化为前 5000 条"
+                  << std::endl;
+        limit = 5000;
+    }
+    if (limit > db.Nets.size())
+        limit = db.Nets.size();
+    if (limit == 0)
+        return;
+
+    std::vector<size_t> order(db.Nets.size());
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+
+    // 只取前 limit 条，不必对 50 万条网络做全排序
+    std::partial_sort(order.begin(), order.begin() + (ptrdiff_t)limit,
+                      order.end(),
+                      [&db](size_t a, size_t b) {
+                          const size_t da = db.Nets[a]->netPins.size();
+                          const size_t dbb = db.Nets[b]->netPins.size();
+                          if (da != dbb) return da > dbb;
+                          return a < b;
+                      });
+
+    const int w = (int)img.width();
+    const int h = (int)img.height();
+
+    for (size_t k = 0; k < limit; ++k)
+    {
+        const Net *net = db.Nets[order[k]];
+        if (!net || net->netPins.size() < 2)
+            continue;
+
+        bool drew = false;
+        for (size_t i = 1; i < net->netPins.size(); ++i)
+        {
+            const Pin *p0 = net->netPins[i - 1];
+            const Pin *p1 = net->netPins[i];
+            if (!p0 || !p1 || !p0->module || !p1->module)
+                continue;
+
+            const double ax = p0->module->center.x + p0->offset.x;
+            const double ay = p0->module->center.y + p0->offset.y;
+            const double bx = p1->module->center.x + p1->offset.x;
+            const double by = p1->module->center.y + p1->offset.y;
+
+            const int x0 = clampInt((int)std::llround(tf.sx(ax)), 0, w - 1);
+            const int y0 = clampInt((int)std::llround(tf.sy(ay)), 0, h - 1);
+            const int x1 = clampInt((int)std::llround(tf.sx(bx)), 0, w - 1);
+            const int y1 = clampInt((int)std::llround(tf.sy(by)), 0, h - 1);
+
+            img.draw_line(x0, y0, x1, y1, COLOR_NET, 0.30f);
+            drew = true;
+        }
+        if (drew && stats) stats->netsDrawn++;
+    }
+}
+
 void drawBorders(CImg<unsigned char> &img, const Transform &tf,
                  const PlaceData &db)
 {
@@ -161,6 +241,84 @@ void drawBorders(CImg<unsigned char> &img, const Transform &tf,
 
     // 绘图范围边框（通常就是 margin 围出来的内框）
     drawOutline(img, mathRectToPixels(tf, tf.bounds), 1, COLOR_BOUNDS_BORDER);
+}
+
+/**
+ * 标题（左上）、图例（右下）、比例尺（左下）。
+ * CImg 内置字体只支持 ASCII，所以这里全部用英文。
+ */
+void drawAnnotations(CImg<unsigned char> &img, const Transform &tf,
+                     const PlotOptions &opt)
+{
+    const int w = (int)img.width();
+    const int h = (int)img.height();
+    const int mx = (int)tf.marginX;
+    const int my = (int)tf.marginY;
+
+    // ---- 标题 ----
+    std::string title = opt.title;
+    if (title.empty())
+    {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "  %dx%d  scale=%.4f",
+                      tf.imageW, tf.imageH, tf.scale);
+        title = opt.dataset.empty() ? "layout" : opt.dataset;
+        if (!opt.stage.empty()) title += " " + opt.stage;
+        title += buf;
+    }
+    if (h > 24)
+        img.draw_text(mx, 4, title.c_str(), COLOR_TEXT, NULL, 1, 16);
+
+    if (!opt.drawLegend || w < 420 || h < 120)
+        return;
+
+    // ---- 图例：三个色块 + 英文标签 ----
+    const int sw = 12;
+    const int itemSpan = 100;
+    const int lx = w - mx - 3 * itemSpan;
+    const int ly = h - my - 18;
+    if (lx > mx)
+    {
+        const unsigned char *colors[3] = {
+            COLOR_STANDARD, COLOR_MACRO, COLOR_TERMINAL};
+        const char *labels[3] = {"std cell", "macro", "terminal"};
+
+        for (int i = 0; i < 3; ++i)
+        {
+            const int x = lx + i * itemSpan;
+            fillRect(img, PixelRect(x, ly, x + sw - 1, ly + sw - 1),
+                     colors[i]);
+            img.draw_text(x + sw + 3, ly - 2, labels[i],
+                          COLOR_TEXT, NULL, 1, 12);
+        }
+    }
+
+    // ---- 比例尺：选 1/2/5 × 10^k 中接近 120 px 的长度 ----
+    double targetUnits = 120.0 / tf.scale;
+    if (targetUnits > 0.0)
+    {
+        const double p = std::pow(10.0, std::floor(std::log10(targetUnits)));
+        const double n = targetUnits / p;
+        double nice = 1.0;
+        if (n >= 7.5)      nice = 10.0;
+        else if (n >= 3.5) nice = 5.0;
+        else if (n >= 1.5) nice = 2.0;
+        const double units = nice * p;
+        int len = (int)std::llround(units * tf.scale);
+        if (len < 8) len = 8;
+        if (len > w - 2 * mx) len = std::max(8, w - 2 * mx);
+
+        const int yy = h - my - 8;
+        const int xx = mx;
+        fillRect(img, PixelRect(xx, yy, xx + len, yy + 1), COLOR_TEXT);
+        fillRect(img, PixelRect(xx, yy - 4, xx, yy + 5), COLOR_TEXT);
+        fillRect(img, PixelRect(xx + len, yy - 4, xx + len, yy + 5),
+                 COLOR_TEXT);
+
+        char label[64];
+        std::snprintf(label, sizeof(label), "%.0f units", units);
+        img.draw_text(xx, yy - 20, label, COLOR_TEXT, NULL, 1, 12);
+    }
 }
 
 } // namespace
@@ -186,10 +344,12 @@ int renderPlacement(const PlaceData &db, const Transform &tf,
         drawCore(img, tf, db);
         if (opt.drawRows)
             drawRows(img, tf, db, stats);
+        drawNets(img, tf, db, opt, stats);
         drawNodes(img, tf, db, stats);
         drawBorders(img, tf, db);
+        drawAnnotations(img, tf, opt);
 
-        // 网络/密度/注释在后续 commit 加入
+        // 密度热力图在后续 commit 加入
 
         img.save_bmp(path.c_str());
     }

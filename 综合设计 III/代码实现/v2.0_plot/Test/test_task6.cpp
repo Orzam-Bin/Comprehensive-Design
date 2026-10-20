@@ -17,6 +17,7 @@
 #include "plot.h"
 #include "transform.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <string>
@@ -78,6 +79,37 @@ void checkPixel(const CImg<unsigned char> &img, int x, int y,
         printf("         pixel (%d,%d) got=(%d,%d,%d) want=(%d,%d,%d)\n",
                x, y, r, g, b, want[0], want[1], want[2]);
     check(ok, name);
+}
+
+void checkPixelNot(const CImg<unsigned char> &img, int x, int y,
+                   const unsigned char other[3], const char *name)
+{
+    if (x < 0 || y < 0 || x >= (int)img.width() || y >= (int)img.height())
+    {
+        check(false, name);
+        return;
+    }
+    const bool same = img(x, y, 0) == other[0] &&
+                      img(x, y, 1) == other[1] &&
+                      img(x, y, 2) == other[2];
+    check(!same, name);
+}
+
+bool regionHasColor(const CImg<unsigned char> &img,
+                    int x0, int y0, int x1, int y1,
+                    const unsigned char want[3])
+{
+    x0 = std::max(0, x0);
+    y0 = std::max(0, y0);
+    x1 = std::min((int)img.width() - 1, x1);
+    y1 = std::min((int)img.height() - 1, y1);
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (img(x, y, 0) == want[0] &&
+                img(x, y, 1) == want[1] &&
+                img(x, y, 2) == want[2])
+                return true;
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +280,7 @@ void testCanvasStaticLayers()
     checkPixel(img, 110, 50, PLOT::COLOR_CORE, "核心区底色正确");
     checkPixel(img, 110, 200, PLOT::COLOR_ROW, "SiteRow 行带正确");
     checkPixel(img, 10, 10, PLOT::COLOR_BOUNDS_BORDER, "绘图范围边框正确");
-    checkPixel(img, 11, 11, PLOT::COLOR_CORE_BORDER, "核心区边框正确");
+    checkPixel(img, 11, 150, PLOT::COLOR_CORE_BORDER, "核心区边框正确");
 
     // 只支持 BMP；请求 PNG 必须明确失败，而不是生成坏文件
     const std::string pngPath = "/tmp/myplace_task6_static.png";
@@ -344,6 +376,84 @@ void testNodesAndTypes()
     checkPixel(img, 120, 100, PLOT::COLOR_MACRO, "宏单元为绿色");
     checkPixel(img, 195, 25, PLOT::COLOR_TERMINAL, "终端为红色且覆盖同位置标准单元");
 }
+
+// ---------------------------------------------------------------------------
+// #6 网络抽样与图例/比例尺/标题
+// ---------------------------------------------------------------------------
+void testNetsAndAnnotations()
+{
+    printf("\n== 网络与注释 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    Module a(0, "a", 10.0f, 10.0f);
+    a.coor = POS_2D(10.0f, 10.0f);
+    a.center = POS_2D(15.0f, 15.0f);
+    Module b(1, "b", 10.0f, 10.0f);
+    b.coor = POS_2D(80.0f, 80.0f);
+    b.center = POS_2D(85.0f, 85.0f);
+    db.Nodes.push_back(&a);
+    db.Nodes.push_back(&b);
+
+    Pin pa;
+    pa.module = &a;
+    Pin pb;
+    pb.module = &b;
+    Net net;
+    net.netPins.push_back(&pa);
+    net.netPins.push_back(&pb);
+    a.nets.push_back(&net);
+    b.nets.push_back(&net);
+    db.Nets.push_back(&net);
+
+    PLOT::PlotOptions opt;
+    opt.imageWidth = 620;
+    opt.margin = 10.0;
+    opt.drawRows = false;
+    opt.drawLegend = true;
+    opt.maxNets = 1;
+    opt.title = "net test";
+    opt.dataset = "synthetic";
+    opt.stage = "test";
+
+    const std::string path = "/tmp/myplace_task6_nets.bmp";
+    std::remove(path.c_str());
+
+    PLOT::PlotResult res;
+    check(PLOT::plotPlacement(db, path, opt, &res) == 0, "网络/注释绘图返回 0");
+    check(res.netsDrawn == 1, "maxNets=1 时只画 1 条网络");
+
+    CImg<unsigned char> img;
+    img.load_bmp(path.c_str());
+    checkPixelNot(img, 310, 310, PLOT::COLOR_CORE,
+                  "网络线在中点可见（与核心底色不同）");
+    check(regionHasColor(img, 10, 4, 400, 22, PLOT::COLOR_TEXT),
+          "标题文字已绘制");
+    checkPixel(img, 15, 602, PLOT::COLOR_TEXT, "比例尺横线位置正确");
+    checkPixel(img, 310, 592, PLOT::COLOR_STANDARD, "图例色块位置正确");
+
+    // maxNets=0 时不画网络
+    PLOT::PlotOptions off = opt;
+    off.imageWidth = 220;
+    off.drawLegend = false;
+    off.title = "no nets";
+    off.maxNets = 0;
+    const std::string path2 = "/tmp/myplace_task6_nonets.bmp";
+    std::remove(path2.c_str());
+    PLOT::PlotResult res2;
+    check(PLOT::plotPlacement(db, path2, off, &res2) == 0, "不画网络时正常出图");
+    check(res2.netsDrawn == 0, "maxNets=0 时网络计数为 0");
+
+    // all 在只有 1 条网络时应画 1 条
+    off.maxNets = 1000;
+    const std::string path3 = "/tmp/myplace_task6_allnets.bmp";
+    std::remove(path3.c_str());
+    PLOT::PlotResult res3;
+    check(PLOT::plotPlacement(db, path3, off, &res3) == 0, "多条网络时正常出图");
+    check(res3.netsDrawn == 1, "maxNets 大于网络数时画全部网络");
+}
 } // namespace
 
 int main()
@@ -354,6 +464,7 @@ int main()
     testTransform();
     testCanvasStaticLayers();
     testNodesAndTypes();
+    testNetsAndAnnotations();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

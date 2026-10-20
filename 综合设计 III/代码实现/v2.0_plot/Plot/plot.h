@@ -93,6 +93,19 @@ int plotPlacement(const PlaceData &db, const std::string &path,
                   const PlotOptions &opt, PlotResult *result);
 
 /**
+ * 输出绘图元数据，供 Python 独立复核：
+ *   图像尺寸、绘图范围、核心区域、scale、边距、对象计数，
+ *   以及一批采样点的数学坐标与像素坐标。
+ *
+ * 采样点只取节点/终端的左下角，前 100 + 后 100 + 等距抽样，
+ * 避免 50 万行文本。
+ *
+ * @return 0 成功，-1 失败
+ */
+int writePlotMeta(const PlaceData &db, const PlotOptions &opt,
+                  const PlotResult &result, const std::string &path);
+
+/**
  * 递归创建 path 的父目录；没有父目录时返回 0。
  * @return 0 成功，-1 失败（errno 保留）
  */

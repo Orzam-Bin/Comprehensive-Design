@@ -73,6 +73,7 @@ static string datasetName(const string &auxPath)
  *   --plot-crop core|bounds      绘图范围（默认 bounds）
  *   --plot-density               叠加密度热力图
  *   --plot-title <text>          覆盖自动标题
+ *   --plot-meta <file>           输出绘图元数据（供 Python 独立复核）
  *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
@@ -114,6 +115,7 @@ int main(int argc, char *argv[])
 
     const string plotPath = optValue(argc, argv, "--plot", "");
     const string plotFrom = optValue(argc, argv, "--plot-from", "");
+    const string plotMeta = optValue(argc, argv, "--plot-meta", "");
     const bool wantPlot   = !plotPath.empty();
 
     if (wantEplace && (wantHPWL || wantRandom || wantQuad || wantCluster))
@@ -125,6 +127,12 @@ int main(int argc, char *argv[])
     if (!plotFrom.empty() && !wantPlot)
     {
         cerr << "--plot-from 需要同时指定 --plot <file>" << endl;
+        return 1;
+    }
+
+    if (!plotMeta.empty() && !wantPlot)
+    {
+        cerr << "--plot-meta 需要同时指定 --plot <file>" << endl;
         return 1;
     }
 
@@ -468,6 +476,16 @@ int main(int argc, char *argv[])
         cout << "rows_drawn: " << pres.rowsDrawn << endl;
         cout << "nets_drawn: " << pres.netsDrawn << endl;
         cout << "plot_time_s: " << pres.seconds << endl;
+
+        if (!plotMeta.empty())
+        {
+            if (PLOT::writePlotMeta(*placedata, popt, pres, plotMeta) != 0)
+            {
+                cerr << "绘图元数据输出失败: " << plotMeta << endl;
+                return 1;
+            }
+            cout << "plot_meta: " << plotMeta << endl;
+        }
     }
 
     return 0;

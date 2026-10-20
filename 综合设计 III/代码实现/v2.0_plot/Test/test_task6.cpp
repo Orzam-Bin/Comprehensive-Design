@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,14 @@ void checkPixelNot(const CImg<unsigned char> &img, int x, int y,
                       img(x, y, 1) == other[1] &&
                       img(x, y, 2) == other[2];
     check(!same, name);
+}
+
+std::string readTextFile(const std::string &path)
+{
+    std::ifstream in(path.c_str());
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
 }
 
 bool regionHasColor(const CImg<unsigned char> &img,
@@ -560,6 +570,58 @@ void testHighResolution()
     check((int)img.width() == 2000 && (int)img.height() == 2000,
           "高分辨率 BMP 尺寸正确");
 }
+
+// ---------------------------------------------------------------------------
+// #10 绘图元数据
+// ---------------------------------------------------------------------------
+void testPlotMeta()
+{
+    printf("\n== 绘图元数据 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    Module n(0, "n", 10.0f, 10.0f);
+    n.coor = POS_2D(10.0f, 20.0f);
+    n.center = POS_2D(15.0f, 25.0f);
+    db.Nodes.push_back(&n);
+
+    Module t(1, "t", 10.0f, 10.0f);
+    t.coor = POS_2D(90.0f, 80.0f);
+    t.center = POS_2D(95.0f, 85.0f);
+    t.isFixed = true;
+    db.Terminals.push_back(&t);
+
+    PLOT::PlotOptions opt;
+    opt.imageWidth = 220;
+    opt.margin = 10.0;
+    opt.drawLegend = false;
+    opt.title = "meta";
+    opt.dataset = "synthetic";
+    opt.stage = "test";
+
+    const std::string imgPath = "/tmp/myplace_task6_meta.bmp";
+    const std::string metaPath = "/tmp/myplace_task6_meta.txt";
+    std::remove(imgPath.c_str());
+    std::remove(metaPath.c_str());
+
+    PLOT::PlotResult res;
+    check(PLOT::plotPlacement(db, imgPath, opt, &res) == 0, "元数据用例绘图成功");
+    check(PLOT::writePlotMeta(db, opt, res, metaPath) == 0, "元数据写入成功");
+
+    const std::string text = readTextFile(metaPath);
+    check(text.find("version 1") != std::string::npos, "meta 版本行");
+    check(text.find("image 220 220") != std::string::npos, "meta 图像尺寸");
+    check(text.find("bounds 0 0 100 100") != std::string::npos, "meta 绘图范围");
+    check(text.find("scale 2") != std::string::npos, "meta scale");
+    check(text.find("counts nodes 1 terminals 1 rows 0") != std::string::npos,
+          "meta 对象计数");
+    check(text.find("node 0 10 20 30 170 standard") != std::string::npos,
+          "meta 节点采样坐标");
+    check(text.find("terminal 0 90 80 190 50 terminal") != std::string::npos,
+          "meta 终端采样坐标");
+}
 } // namespace
 
 int main()
@@ -573,6 +635,7 @@ int main()
     testNetsAndAnnotations();
     testDensity();
     testHighResolution();
+    testPlotMeta();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

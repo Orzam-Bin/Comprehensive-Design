@@ -4,9 +4,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <set>
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -108,6 +112,102 @@ int plotPlacement(const PlaceData &db, const std::string &path,
         result->netsDrawn     = stats.netsDrawn;
         result->seconds       = seconds;
     }
+    return 0;
+}
+
+int writePlotMeta(const PlaceData &db, const PlotOptions &opt,
+                  const PlotResult &result, const std::string &path)
+{
+    if (result.imageW <= 0 || result.imageH <= 0)
+    {
+        std::cerr << "[plot] 元数据缺少有效画布尺寸" << std::endl;
+        return -1;
+    }
+    if (ensureParentDir(path) != 0)
+        return -1;
+
+    std::ofstream out(path.c_str());
+    if (!out)
+    {
+        std::cerr << "[plot] 无法写入元数据: " << path << std::endl;
+        return -1;
+    }
+
+    const Rect core = coreBounds(db);
+    out << "version 1\n";
+    out << "dataset " << (opt.dataset.empty() ? "unknown" : opt.dataset) << "\n";
+    out << "stage "   << (opt.stage.empty()   ? "unknown" : opt.stage)   << "\n";
+    out << "image "  << result.imageW << " " << result.imageH << "\n";
+    out << "bounds " << result.bounds.llx << " " << result.bounds.lly
+        << " " << result.bounds.urx << " " << result.bounds.ury << "\n";
+    out << "core "   << core.llx << " " << core.lly
+        << " " << core.urx << " " << core.ury << "\n";
+
+    out << std::setprecision(12);
+    out << "scale "  << result.scale << "\n";
+    out << "margin " << result.transform.marginX << " "
+        << result.transform.marginY << "\n";
+    out << "counts nodes " << db.Nodes.size()
+        << " terminals " << db.Terminals.size()
+        << " rows " << db.SiteRows.size() << "\n";
+
+    // 采样：前 100 + 后 100 + 等距抽样，避免 50 万行
+    std::set<size_t> nodeIdx;
+    const size_t n = db.Nodes.size();
+    if (n <= 400)
+    {
+        for (size_t i = 0; i < n; ++i) nodeIdx.insert(i);
+    }
+    else
+    {
+        for (size_t i = 0; i < 100 && i < n; ++i) nodeIdx.insert(i);
+        for (size_t i = (n > 100 ? n - 100 : 0); i < n; ++i) nodeIdx.insert(i);
+        const size_t stride = std::max<size_t>(1, n / 1000);
+        for (size_t i = 0; i < n; i += stride) nodeIdx.insert(i);
+    }
+
+    for (std::set<size_t>::const_iterator it = nodeIdx.begin();
+         it != nodeIdx.end(); ++it)
+    {
+        const Module *m = db.Nodes[*it];
+        if (!m) continue;
+        const double x = m->coor.x;
+        const double y = m->coor.y;
+        const long px = (long)std::llround(result.transform.sx(x));
+        const long py = (long)std::llround(result.transform.sy(y));
+        out << "node " << *it << " " << x << " " << y << " "
+            << px << " " << py << " "
+            << (m->isMacro ? "macro" : "standard") << "\n";
+    }
+
+    std::set<size_t> termIdx;
+    const size_t t = db.Terminals.size();
+    if (t <= 2000)
+    {
+        for (size_t i = 0; i < t; ++i) termIdx.insert(i);
+    }
+    else
+    {
+        for (size_t i = 0; i < 100; ++i) termIdx.insert(i);
+        for (size_t i = t - 100; i < t; ++i) termIdx.insert(i);
+        const size_t stride = std::max<size_t>(1, t / 1000);
+        for (size_t i = 0; i < t; i += stride) termIdx.insert(i);
+    }
+
+    for (std::set<size_t>::const_iterator it = termIdx.begin();
+         it != termIdx.end(); ++it)
+    {
+        const Module *m = db.Terminals[*it];
+        if (!m) continue;
+        const double x = m->coor.x;
+        const double y = m->coor.y;
+        const long px = (long)std::llround(result.transform.sx(x));
+        const long py = (long)std::llround(result.transform.sy(y));
+        out << "terminal " << *it << " " << x << " " << y << " "
+            << px << " " << py << " terminal\n";
+    }
+
+    out.close();
     return 0;
 }
 

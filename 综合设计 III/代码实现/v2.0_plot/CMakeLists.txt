@@ -40,6 +40,7 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
     ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
     ${PROJECT_SOURCE_DIR}/Plot/render.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/gdsii.cpp
 )
 include_directories (
     ${PROJECT_SOURCE_DIR}/MyPlace
@@ -95,6 +96,7 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
     ${PROJECT_SOURCE_DIR}/Plot/render.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
+    ${PROJECT_SOURCE_DIR}/Plot/gdsii.cpp
 )
 target_link_libraries(task6_tests "-lpthread -lm -ldl -lX11")
 add_test(NAME task6_unit_tests COMMAND task6_tests)

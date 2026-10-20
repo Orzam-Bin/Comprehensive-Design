@@ -14,11 +14,13 @@
 // ===========================================================================
 
 #include "CImg.h"
+#include "gdsii.h"
 #include "plot.h"
 #include "render.h"
 #include "transform.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cmath>
 #include <fstream>
@@ -105,6 +107,60 @@ std::string readTextFile(const std::string &path)
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
+}
+
+std::vector<unsigned char> readBytes(const std::string &path)
+{
+    std::ifstream in(path.c_str(), std::ios::binary);
+    return std::vector<unsigned char>(
+        (std::istreambuf_iterator<char>(in)),
+        std::istreambuf_iterator<char>());
+}
+
+uint16_t be16(const unsigned char *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+int16_t beI16(const unsigned char *p)
+{
+    return (int16_t)be16(p);
+}
+
+int32_t beI32(const unsigned char *p)
+{
+    return (int32_t)(((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+                     ((uint32_t)p[2] << 8) | (uint32_t)p[3]);
+}
+
+double gdsReal(const unsigned char *p)
+{
+    uint64_t v = 0;
+    for (int i = 0; i < 8; ++i)
+        v = (v << 8) | p[i];
+
+    const bool neg = (v >> 63) != 0;
+    const int exp = (int)((v >> 56) & 0x7F);
+    const uint64_t mant = v & 0x00FFFFFFFFFFFFFFULL;
+    double value = (double)mant / 72057594037927936.0 *
+                   std::pow(16.0, (double)(exp - 64));
+    return neg ? -value : value;
+}
+
+bool nextRecord(const std::vector<unsigned char> &buf, size_t &pos,
+                int &type, int &dataType,
+                size_t &dataPos, size_t &dataLen)
+{
+    if (pos + 4 > buf.size()) return false;
+    const int len = (int)be16(&buf[pos]);
+    if (len < 4 || pos + (size_t)len > buf.size()) return false;
+
+    type = buf[pos + 2];
+    dataType = buf[pos + 3];
+    dataPos = pos + 4;
+    dataLen = (size_t)len - 4;
+    pos += (size_t)len;
+    return true;
 }
 
 bool regionHasColor(const CImg<unsigned char> &img,
@@ -622,6 +678,163 @@ void testPlotMeta()
     check(text.find("terminal 0 90 80 190 50 terminal") != std::string::npos,
           "meta 终端采样坐标");
 }
+
+// ---------------------------------------------------------------------------
+// #13 GDSII 导出
+// ---------------------------------------------------------------------------
+void testGdsii()
+{
+    printf("\n== GDSII 导出 ==\n");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    Module standard(0, "std", 30.0f, 40.0f);
+    standard.coor = POS_2D(10.0f, 20.0f);
+    db.Nodes.push_back(&standard);
+
+    Module macro(1, "macro", 10.0f, 10.0f);
+    macro.isMacro = true;
+    macro.coor = POS_2D(60.0f, 60.0f);
+    db.Nodes.push_back(&macro);
+
+    Module terminal(2, "term", 5.0f, 5.0f);
+    terminal.isFixed = true;
+    terminal.coor = POS_2D(90.0f, 90.0f);
+    db.Terminals.push_back(&terminal);
+
+    const std::string path = "/tmp/myplace_task6.gds";
+    std::remove(path.c_str());
+
+    PLOT::GdsResult res;
+    check(PLOT::writeGds(db, path, &res) == 0, "GDSII 写入返回 0");
+    check(res.boundaries == 4, "边界数 = 3 个对象 + 核心区");
+
+    const std::vector<unsigned char> buf = readBytes(path);
+    check((long long)buf.size() == res.bytes, "GdsResult.bytes 与文件大小一致");
+    check(buf.size() > 4, "GDSII 文件非空");
+
+    int version = -1;
+    double unit0 = 0.0, unit1 = 0.0;
+    int lastType = -1;
+    std::vector<int> layers;
+    std::vector<std::vector<std::pair<int, int> > > polys;
+
+    bool inBoundary = false;
+    int curLayer = -1;
+    std::vector<std::pair<int, int> > curXY;
+
+    size_t pos = 0;
+    int type = 0, dataType = 0;
+    size_t dataPos = 0, dataLen = 0;
+    while (nextRecord(buf, pos, type, dataType, dataPos, dataLen))
+    {
+        if (type == 0x00 && dataLen >= 2)
+        {
+            version = beI16(&buf[dataPos]);
+        }
+        else if (type == 0x03 && dataLen >= 16)
+        {
+            unit0 = gdsReal(&buf[dataPos]);
+            unit1 = gdsReal(&buf[dataPos + 8]);
+        }
+        else if (type == 0x08)
+        {
+            inBoundary = true;
+            curLayer = -1;
+            curXY.clear();
+        }
+        else if (type == 0x0D && dataLen >= 2)
+        {
+            curLayer = beI16(&buf[dataPos]);
+        }
+        else if (type == 0x10 && inBoundary)
+        {
+            const size_t n = dataLen / 8;
+            for (size_t i = 0; i < n; ++i)
+                curXY.push_back(std::make_pair(
+                    beI32(&buf[dataPos + i * 8]),
+                    beI32(&buf[dataPos + i * 8 + 4])));
+        }
+        else if (type == 0x11 && inBoundary)
+        {
+            layers.push_back(curLayer);
+            polys.push_back(curXY);
+            inBoundary = false;
+        }
+        lastType = type;
+    }
+
+    check(version == 600, "HEADER 版本 = 600");
+    checkNear(unit0, 0.001, 1e-12, "UNITS 第一项 = 0.001");
+    checkNear(unit1, 1e-9, 1e-20, "UNITS 第二项 = 1e-9");
+    check(layers.size() == 4, "解析到 4 个 BOUNDARY");
+    check(layers.size() == 4 && layers[0] == 1 && layers[1] == 2 &&
+          layers[2] == 3 && layers[3] == 10,
+          "层号依次为 1/2/3/10");
+    check(polys.size() == 4 && polys[0].size() == 5, "多边形 5 个点（闭合）");
+    check(polys.size() == 4 &&
+          polys[0][0].first == 10 && polys[0][0].second == 20 &&
+          polys[0][1].first == 40 && polys[0][2].second == 60 &&
+          polys[0][3].first == 10 && polys[0][4] == polys[0][0],
+          "标准单元矩形坐标与闭合点正确");
+    check(polys.size() == 4 && polys[3][0].first == 0 &&
+          polys[3][0].second == 0 && polys[3][2].first == 100 &&
+          polys[3][2].second == 100, "核心区边框坐标正确");
+    check(lastType == 0x04, "最后一条记录为 ENDLIB");
+
+    // 空设计：只有核心区
+    PlaceData empty;
+    empty.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    empty.chipRegion.ur = POS_2D(50.0f, 50.0f);
+    const std::string emptyPath = "/tmp/myplace_task6_empty.gds";
+    std::remove(emptyPath.c_str());
+    PLOT::GdsResult eres;
+    check(PLOT::writeGds(empty, emptyPath, &eres) == 0, "空设计 GDSII 写入成功");
+    check(eres.boundaries == 1, "空设计只有核心区边界");
+
+    // 扩展名错误
+    const std::string badPath = "/tmp/myplace_task6_bad.txt";
+    std::remove(badPath.c_str());
+    check(PLOT::writeGds(db, badPath, NULL) == -2, "非 .gds/.gdsii 扩展名被拒绝");
+
+    // 浮点加法必须在 double 里做：float 16379.499 + 8 会先舍入成 16387.5，
+    // 再 floor(+0.5) 就多进 1 个单位。这里钉住这个回归。
+    PlaceData roundDb;
+    roundDb.chipRegion.ll = POS_2D(16000.0f, 8000.0f);
+    roundDb.chipRegion.ur = POS_2D(17000.0f, 9000.0f);
+    Module roundCell(0, "round", 8.0f, 12.0f);
+    roundCell.coor = POS_2D(16379.499f, 8875.68555f);
+    roundDb.Nodes.push_back(&roundCell);
+
+    const std::string roundPath = "/tmp/myplace_task6_round.gds";
+    std::remove(roundPath.c_str());
+    check(PLOT::writeGds(roundDb, roundPath, NULL) == 0, "浮点边界用例写入成功");
+
+    const std::vector<unsigned char> rbuf = readBytes(roundPath);
+    size_t rpos = 0;
+    int rtype = 0, rdtype = 0;
+    size_t rdp = 0, rdl = 0;
+    bool foundXY = false;
+    std::vector<std::pair<int, int> > rxy;
+    while (nextRecord(rbuf, rpos, rtype, rdtype, rdp, rdl))
+    {
+        if (rtype == 0x10)
+        {
+            const size_t n = rdl / 8;
+            for (size_t i = 0; i < n; ++i)
+                rxy.push_back(std::make_pair(
+                    beI32(&rbuf[rdp + i * 8]),
+                    beI32(&rbuf[rdp + i * 8 + 4])));
+            foundXY = true;
+            break;
+        }
+    }
+    check(foundXY && rxy.size() == 5 &&
+          rxy[0].first == 16379 && rxy[1].first == 16387,
+          "float 边界坐标按 double 相加后正确取整");
+}
 } // namespace
 
 int main()
@@ -636,6 +849,7 @@ int main()
     testDensity();
     testHighResolution();
     testPlotMeta();
+    testGdsii();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

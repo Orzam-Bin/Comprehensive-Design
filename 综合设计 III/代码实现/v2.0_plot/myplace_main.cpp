@@ -2,6 +2,7 @@
 #include "placedata.h"
 #include "bookshelf.h"
 #include "eplace.h"
+#include "gdsii.h"
 #include "plot.h"
 #include <climits>
 #include <iostream>
@@ -75,6 +76,7 @@ static string datasetName(const string &auxPath)
  *   --plot-title <text>          覆盖自动标题
  *   --plot-stage <name>          覆盖阶段标签（pl/quad/cluster/eplace）
  *   --plot-meta <file>           输出绘图元数据（供 Python 独立复核）
+ *   --gds <file>                 导出 GDSII（可选，不引第三方库）
  *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
@@ -117,7 +119,9 @@ int main(int argc, char *argv[])
     const string plotPath = optValue(argc, argv, "--plot", "");
     const string plotFrom = optValue(argc, argv, "--plot-from", "");
     const string plotMeta = optValue(argc, argv, "--plot-meta", "");
+    const string gdsPath  = optValue(argc, argv, "--gds", "");
     const bool wantPlot   = !plotPath.empty();
+    const bool wantGds    = !gdsPath.empty();
 
     if (wantEplace && (wantHPWL || wantRandom || wantQuad || wantCluster))
     {
@@ -125,9 +129,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (!plotFrom.empty() && !wantPlot)
+    if (!plotFrom.empty() && !wantPlot && !wantGds)
     {
-        cerr << "--plot-from 需要同时指定 --plot <file>" << endl;
+        cerr << "--plot-from 需要同时指定 --plot 或 --gds" << endl;
         return 1;
     }
 
@@ -145,7 +149,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace && !wantPlot)
+    if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace &&
+        !wantPlot && !wantGds)
         return 0;                       // 默认路径：到 SUMMARIES 为止，逐字节对齐参考输出
 
     const unsigned seed = (unsigned)strtoul(
@@ -492,6 +497,23 @@ int main(int argc, char *argv[])
             }
             cout << "plot_meta: " << plotMeta << endl;
         }
+    }
+
+    // ---- 任务6 可选：GDSII 导出 ----
+    if (wantGds)
+    {
+        PLOT::GdsResult gres;
+        if (PLOT::writeGds(*placedata, gdsPath, &gres) != 0)
+        {
+            cerr << "GDSII 输出失败: " << gdsPath << endl;
+            return 1;
+        }
+
+        cout << "--- TASK6 GDS ---" << endl;
+        cout << "gds: " << gdsPath << endl;
+        cout << "gds_boundaries: " << gres.boundaries << endl;
+        cout << "gds_bytes: " << gres.bytes << endl;
+        cout << "gds_time_s: " << gres.seconds << endl;
     }
 
     return 0;

@@ -8,6 +8,7 @@
 #
 # 环境变量：
 #   TASK6_STAGES="pl quad eplace"        # 可只跑部分阶段
+#   TASK6_GDS=1                          # 同时导出 GDSII（可选，体积较大）
 #
 # 输出：
 #   实验/figures/task6/{dataset}_{stage}.png
@@ -130,6 +131,11 @@ for ds in "${DATASETS[@]}"; do
         else
             echo "未知阶段: $stage" >&2
             exit 2
+        fi
+
+        # GDSII 是可选加分项：显式设置 TASK6_GDS=1 才导出
+        if [ "${TASK6_GDS:-0}" = "1" ]; then
+            args+=(--gds "$OUT/${ds}_${stage}.gds")
         fi
 
         echo "[$ds/$stage] 绘图 ..."

@@ -160,6 +160,120 @@ inline int clampInt(int v, int lo, int hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// ---------------------------------------------------------------------------
+// 密度热力图
+// ---------------------------------------------------------------------------
+} // namespace
+
+void densityColor(double t, unsigned char out[3])
+{
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+
+    // 0 用浅蓝灰而不是纯蓝：避免空 Bin 与标准单元同色
+    static const double low[3]  = {235.0, 241.0, 250.0};
+    static const double mid[3]  = {250.0, 204.0,  21.0};
+    static const double high[3] = {192.0,  57.0,  43.0};
+
+    double u;
+    const double *a;
+    const double *b;
+    if (t <= 0.5)
+    {
+        u = t * 2.0;
+        a = low;
+        b = mid;
+    }
+    else
+    {
+        u = (t - 0.5) * 2.0;
+        a = mid;
+        b = high;
+    }
+
+    for (int c = 0; c < 3; ++c)
+        out[c] = (unsigned char)std::llround(a[c] + (b[c] - a[c]) * u);
+}
+
+namespace
+{
+
+void drawDensity(CImg<unsigned char> &img, const Transform &tf,
+                 const PlaceData &db)
+{
+    const int nx = 128;
+    const int ny = 128;
+
+    // 密度只在核心区统计；终端不算进“单元密度”
+    const Rect region = coreBounds(db);
+    if (!region.valid()) return;
+
+    const double bw = region.width() / nx;
+    const double bh = region.height() / ny;
+    if (bw <= 0.0 || bh <= 0.0) return;
+
+    std::vector<double> area((size_t)nx * ny, 0.0);
+
+    for (size_t k = 0; k < db.Nodes.size(); ++k)
+    {
+        const Module *m = db.Nodes[k];
+        if (!m) continue;
+
+        const Rect r = moduleRect(m);
+        const double x0 = std::max(r.llx, region.llx);
+        const double x1 = std::min(r.urx, region.urx);
+        const double y0 = std::max(r.lly, region.lly);
+        const double y1 = std::min(r.ury, region.ury);
+        if (x1 <= x0 || y1 <= y0) continue;
+
+        int i0 = (int)std::floor((x0 - region.llx) / bw);
+        int i1 = (int)std::ceil((x1 - region.llx) / bw) - 1;
+        int j0 = (int)std::floor((y0 - region.lly) / bh);
+        int j1 = (int)std::ceil((y1 - region.lly) / bh) - 1;
+        i0 = clampInt(i0, 0, nx - 1);
+        i1 = clampInt(i1, 0, nx - 1);
+        j0 = clampInt(j0, 0, ny - 1);
+        j1 = clampInt(j1, 0, ny - 1);
+
+        for (int j = j0; j <= j1; ++j)
+        {
+            const double ya = std::max(y0, region.lly + j * bh);
+            const double yb = std::min(y1, region.lly + (j + 1) * bh);
+            for (int i = i0; i <= i1; ++i)
+            {
+                const double xa = std::max(x0, region.llx + i * bw);
+                const double xb = std::min(x1, region.llx + (i + 1) * bw);
+                area[(size_t)j * nx + i] += (xb - xa) * (yb - ya);
+            }
+        }
+    }
+
+    const double binArea = bw * bh;
+    for (int j = 0; j < ny; ++j)
+    {
+        for (int i = 0; i < nx; ++i)
+        {
+            const double t = area[(size_t)j * nx + i] / binArea;
+            unsigned char color[3];
+            densityColor(t, color);
+
+            const Rect bin(region.llx + i * bw, region.lly + j * bh,
+                           region.llx + (i + 1) * bw, region.lly + (j + 1) * bh);
+
+            // 相邻 Bin 用同一条四舍五入边界，避免 floor/ceil 造成 1 px 重叠，
+            // 否则后画的空 Bin 会覆盖前一个非空 Bin 的边缘。
+            int px1 = (int)std::llround(tf.sx(bin.llx));
+            int px2 = (int)std::llround(tf.sx(bin.urx)) - 1;
+            int py1 = (int)std::llround(tf.sy(bin.ury));
+            int py2 = (int)std::llround(tf.sy(bin.lly)) - 1;
+            if (px2 < px1) px2 = px1;
+            if (py2 < py1) py2 = py1;
+
+            fillRect(img, PixelRect(px1, py1, px2, py2), color);
+        }
+    }
+}
+
 /**
  * 网络抽样：按引脚数从大到小取前 maxNets 条。
  * 默认 0（不画）；大设计全画会糊成黑块。
@@ -319,6 +433,25 @@ void drawAnnotations(CImg<unsigned char> &img, const Transform &tf,
         std::snprintf(label, sizeof(label), "%.0f units", units);
         img.draw_text(xx, yy - 20, label, COLOR_TEXT, NULL, 1, 12);
     }
+
+    // ---- 密度色标：底部中央 0->1 ----
+    if (opt.drawDensity && w >= 520)
+    {
+        const int barW = 120;
+        const int barH = 10;
+        const int bx = w / 2 - barW / 2;
+        const int by = h - my - 12;
+
+        for (int i = 0; i < barW; ++i)
+        {
+            unsigned char color[3];
+            densityColor((double)i / (barW - 1), color);
+            fillRect(img, PixelRect(bx + i, by, bx + i, by + barH - 1),
+                     color);
+        }
+        img.draw_text(bx, by - 16, "density 0", COLOR_TEXT, NULL, 1, 12);
+        img.draw_text(bx + barW - 8, by - 16, "1", COLOR_TEXT, NULL, 1, 12);
+    }
 }
 
 } // namespace
@@ -344,12 +477,12 @@ int renderPlacement(const PlaceData &db, const Transform &tf,
         drawCore(img, tf, db);
         if (opt.drawRows)
             drawRows(img, tf, db, stats);
+        if (opt.drawDensity)
+            drawDensity(img, tf, db);
         drawNets(img, tf, db, opt, stats);
         drawNodes(img, tf, db, stats);
         drawBorders(img, tf, db);
         drawAnnotations(img, tf, opt);
-
-        // 密度热力图在后续 commit 加入
 
         img.save_bmp(path.c_str());
     }

@@ -26,6 +26,12 @@ int renderPlacement(const PlaceData &db, const Transform &tf,
                     const PlotOptions &opt, const std::string &path,
                     RenderStats *stats);
 
+/**
+ * 密度热力图的色阶：0 浅蓝灰 -> 0.5 黄 -> 1 红。
+ * 单独暴露给测试，避免用“像素看起来对”来猜色阶。
+ */
+void densityColor(double t, unsigned char out[3]);
+
 } // namespace PLOT
 
 #endif

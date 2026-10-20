@@ -15,6 +15,7 @@
 
 #include "CImg.h"
 #include "plot.h"
+#include "render.h"
 #include "transform.h"
 
 #include <algorithm>
@@ -454,6 +455,65 @@ void testNetsAndAnnotations()
     check(PLOT::plotPlacement(db, path3, off, &res3) == 0, "多条网络时正常出图");
     check(res3.netsDrawn == 1, "maxNets 大于网络数时画全部网络");
 }
+
+// ---------------------------------------------------------------------------
+// #7 密度热力图
+// ---------------------------------------------------------------------------
+void testDensity()
+{
+    printf("\n== 密度热力图 ==\n");
+
+    unsigned char c0[3], c5[3], c10[3];
+    PLOT::densityColor(0.0, c0);
+    PLOT::densityColor(0.5, c5);
+    PLOT::densityColor(1.0, c10);
+    check(c0[0] == 235 && c0[1] == 241 && c0[2] == 250, "密度 0 为浅蓝灰");
+    check(c5[0] == 250 && c5[1] == 204 && c5[2] == 21, "密度 0.5 为黄色");
+    check(c10[0] == 192 && c10[1] == 57 && c10[2] == 43, "密度 1 为红色");
+
+    PlaceData db;
+    db.chipRegion.ll = POS_2D(0.0f, 0.0f);
+    db.chipRegion.ur = POS_2D(100.0f, 100.0f);
+
+    PLOT::PlotOptions opt;
+    opt.imageWidth = 220;
+    opt.margin = 10.0;
+    opt.drawRows = false;
+    opt.drawLegend = false;
+    opt.drawDensity = true;
+    opt.title = "density";
+
+    const std::string path = "/tmp/myplace_task6_density.bmp";
+    std::remove(path.c_str());
+    PLOT::PlotResult res;
+    check(PLOT::plotPlacement(db, path, opt, &res) == 0, "空设计密度图出图");
+
+    CImg<unsigned char> img;
+    img.load_bmp(path.c_str());
+    checkPixel(img, 110, 110, c0, "空核心区的密度为 0（浅蓝灰）");
+
+    // 一个只占 0.5x0.5 的单元：它所在 Bin 的像素应偏离 0 色阶
+    Module m(0, "m", 0.5f, 0.5f);
+    m.coor = POS_2D(10.0f, 10.0f);
+    db.Nodes.push_back(&m);
+    const std::string path2 = "/tmp/myplace_task6_density2.bmp";
+    std::remove(path2.c_str());
+    check(PLOT::plotPlacement(db, path2, opt, &res) == 0, "有单元时密度图出图");
+
+    CImg<unsigned char> img2;
+    img2.load_bmp(path2.c_str());
+    const int px = 31, py = 189;   // math ≈ (10.7, 10.7)，落在单元所在 Bin 内
+    checkPixelNot(img2, px, py, c0, "有单元的 Bin 不再是 0 色阶");
+
+    // 关闭密度时核心区恢复底色
+    opt.drawDensity = false;
+    const std::string path3 = "/tmp/myplace_task6_nodensity.bmp";
+    std::remove(path3.c_str());
+    check(PLOT::plotPlacement(db, path3, opt, &res) == 0, "关闭密度时正常出图");
+    CImg<unsigned char> img3;
+    img3.load_bmp(path3.c_str());
+    checkPixel(img3, 110, 110, PLOT::COLOR_CORE, "关闭密度后核心区恢复底色");
+}
 } // namespace
 
 int main()
@@ -465,6 +525,7 @@ int main()
     testCanvasStaticLayers();
     testNodesAndTypes();
     testNetsAndAnnotations();
+    testDensity();
 
     printf("\n==============\n");
     printf("通过 %d，失败 %d\n", g_pass, g_fail);

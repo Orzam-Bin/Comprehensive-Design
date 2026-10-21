@@ -103,6 +103,7 @@ cd code/data/BookShelf
 
 ## 相关入口
 
+- 项目总结报告：[docs/项目总结报告.md](docs/项目总结报告.md)
 - 代码工程说明：[code/README.md](code/README.md)
 - 实验脚本索引：[code/experiments/README.md](code/experiments/README.md)
 - 文档索引：[docs/README.md](docs/README.md)

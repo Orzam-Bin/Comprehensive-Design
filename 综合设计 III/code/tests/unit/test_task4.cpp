@@ -10,7 +10,7 @@
 // 构建与运行：
 //     cmake --build build -j8 && ctest --test-dir build --output-on-failure
 // 或直接跑：
-//     ./build/myplace_tests
+//     ./build/task4_tests
 // ===========================================================================
 
 #include "myplace.h"

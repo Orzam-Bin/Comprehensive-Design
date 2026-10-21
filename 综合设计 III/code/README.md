@@ -3,10 +3,22 @@
 ## 构建
 
 ```bash
-cmake -S . -B build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
 (cd build && ctest --output-on-failure)
 ```
+
+> **必须用 Release 构建。** 二次方程与 ePlace 要做上亿次浮点运算，Debug 版
+> 能跑通但会慢 3–5 倍（adaptec1 的二次方程从约 1 分钟变成数分钟）。
+> 如果 `build/CMakeCache.txt` 里已经是 `CMAKE_BUILD_TYPE:STRING=Debug`
+> （例如被 IDE 的 CMake Tools 改过），上面的 `-DCMAKE_BUILD_TYPE=Release`
+> 会覆盖它；改完需要重新编译。
+>
+> 检查当前配置：
+>
+> ```bash
+> grep CMAKE_BUILD_TYPE build/CMakeCache.txt
+> ```
 
 依赖：
 
@@ -36,7 +48,7 @@ cmake --build build -j4
 | 目标 | 用途 |
 |---|---|
 | `myplace` | 主程序：解析 + 任务4/5/6/7 |
-| `myplace_tests` | 任务4 单元测试 |
+| `task4_tests` | 任务4 单元测试 |
 | `task5_tests` | 任务5 单元测试 |
 | `task6_tests` | 任务6 单元测试（CImg/BMP） |
 | `task7_tests` | 任务7 单元测试（Abacus/合法化） |

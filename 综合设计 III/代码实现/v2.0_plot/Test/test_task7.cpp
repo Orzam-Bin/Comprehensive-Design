@@ -833,6 +833,54 @@ void testLegalizeResultMetrics()
     check(res.after.fixedOverlapPairs == 0, "合法化后固定重叠 0");
 }
 
+void testLegalizeDenseRandom()
+{
+    printf("[#7] 端到端：随机密集布局\n");
+
+    PlaceData db;
+    const int nRows = 10;
+    const int sites = 100;
+    for (int r = 0; r < nRows; ++r)
+        addRow(db, 12.0 * r, 12.0, 0.0, sites);
+
+    // 固定种子的 LCG，保证可复现；目标 x/y 都随机撒在区域内
+    unsigned state = 20261021u;
+    const int nCells = 150;
+    for (int i = 0; i < nCells; ++i)
+    {
+        state = state * 1664525u + 1013904223u;
+        const double x = (double)(state % (sites * 4)) / 4.0;
+        state = state * 1664525u + 1013904223u;
+        const double y = (double)(state % (nRows * 12));
+        char name[32];
+        snprintf(name, sizeof(name), "r%03d", i);
+        addCell(db, name, 5.0f, 12.0f, (float)x, (float)y);
+    }
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "随机密集：合法化成功");
+    check(res.unplaced == 0, "随机密集：无 unplaced");
+    check(movableOverlapPairs(db) == 0, "随机密集：无重叠");
+    check(allOnRowAndSite(db, NULL, NULL), "随机密集：行/site 对齐");
+    check(res.after.outOfCore == 0, "随机密集：不越界");
+}
+
+void testLegalizeNoRows()
+{
+    printf("[#7] 端到端：没有行\n");
+
+    PlaceData db;
+    Module *m = addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    const int rc = legalize(db, opt, res);
+    check(rc != 0, "没有行时返回失败");
+    check(res.unsupported == 1, "没有行时单元计入 unsupported");
+    checkNear(m->coor.x, 0.0, 1e-6, "没有行时单元不被移动");
+}
+
 } // namespace
 
 int main()
@@ -858,6 +906,8 @@ int main()
     testLegalizeHPWL();
     testMeasureLayout();
     testLegalizeResultMetrics();
+    testLegalizeDenseRandom();
+    testLegalizeNoRows();
 
     printf("\n结果: 通过 %d, 失败 %d\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

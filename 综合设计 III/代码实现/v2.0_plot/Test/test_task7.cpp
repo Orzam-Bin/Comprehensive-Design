@@ -17,9 +17,11 @@
 #include "myplace.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -320,6 +322,181 @@ void testModelFixedNodeIsObstacle()
     check(segPairs(model) == want, "db.Nodes 中 isFixed 单元也当障碍物");
 }
 
+// ---------------------------------------------------------------------------
+// #4 Abacus clump
+// ---------------------------------------------------------------------------
+
+AbacusSegment makeSegment(int loSite, int hiSite, double step = 1.0,
+                          double origin = 0.0, double y = 0.0)
+{
+    AbacusSegment s;
+    s.loSite = loSite;
+    s.hiSite = hiSite;
+    s.step = step;
+    s.origin = origin;
+    s.y = y;
+    s.height = 12.0;
+    return s;
+}
+
+AbacusCell makeCell(const string &name, double targetX, double width,
+                    double step = 1.0)
+{
+    Module *m = new Module(0, name, (float)width, 12.0f);
+    const int wSites = (int)ceil(width / step - 1e-9);
+    return AbacusCell(m, targetX, wSites);
+}
+
+vector<int> xsites(const vector<AbacusCell> &cells)
+{
+    vector<int> v;
+    for (size_t i = 0; i < cells.size(); ++i) v.push_back(cells[i].xSite);
+    return v;
+}
+
+vector<int> ints(int a, int b, int c = INT_MIN, int d = INT_MIN)
+{
+    vector<int> v;
+    v.push_back(a);
+    v.push_back(b);
+    if (c != INT_MIN) v.push_back(c);
+    if (d != INT_MIN) v.push_back(d);
+    return v;
+}
+
+void testClumpBasics()
+{
+    printf("[#4] clump：单 clump 与边界\n");
+
+    AbacusSegment seg = makeSegment(0, 100);
+    vector<AbacusCell> cells;
+    cells.push_back(makeCell("a", 3.4, 10.0));
+    double cost = -1.0;
+    check(sweepSegment(seg, cells, &cost), "单单元可行");
+    check(cells[0].xSite == 3, "单单元四舍五入到 site 3");
+    checkNear(cost, 0.16, 1e-9, "单单元代价 = (3-3.4)²");
+
+    vector<AbacusCell> left;
+    left.push_back(makeCell("a", -50.0, 10.0));
+    sweepSegment(makeSegment(0, 100), left, &cost);
+    check(left[0].xSite == 0, "负目标靠左边界：x=0");
+
+    vector<AbacusCell> right;
+    right.push_back(makeCell("a", 200.0, 10.0));
+    sweepSegment(makeSegment(0, 20), right, &cost);
+    check(right[0].xSite == 10, "超右目标靠右边界：x=hi-width");
+
+    vector<AbacusCell> over;
+    over.push_back(makeCell("a", 0.0, 10.0));
+    over.push_back(makeCell("b", 10.0, 10.0));
+    over.push_back(makeCell("c", 20.0, 10.0));
+    check(!sweepSegment(makeSegment(0, 20), over, &cost),
+          "总宽超过段长时返回不可行");
+}
+
+void testClumpOverlap()
+{
+    printf("[#4] clump：重叠合并\n");
+
+    // 两个单元目标都是 0：按名字 a、b 排序，b 被推到 10
+    vector<AbacusCell> two;
+    two.push_back(makeCell("a", 0.0, 10.0));
+    two.push_back(makeCell("b", 0.0, 10.0));
+    double cost = -1.0;
+    sweepSegment(makeSegment(0, 100), two, &cost);
+    check(xsites(two) == ints(0, 10), "两个同目标单元：0,10（按名字排序）");
+    checkNear(cost, 100.0, 1e-9, "两个同目标单元代价 = 0² + 10²");
+
+    // 三个连锁重叠：目标 0/5/10，宽 10
+    vector<AbacusCell> three;
+    three.push_back(makeCell("a", 0.0, 10.0));
+    three.push_back(makeCell("b", 5.0, 10.0));
+    three.push_back(makeCell("c", 10.0, 10.0));
+    sweepSegment(makeSegment(0, 100), three, &cost);
+    check(xsites(three) == ints(0, 10, 20), "三单元连锁合并：0,10,20");
+    checkNear(cost, 125.0, 1e-9, "三单元代价 = 0 + 25 + 100");
+
+    // 两个单元目标 0/8，合并后最优左边界从 0 开始
+    vector<AbacusCell> pair;
+    pair.push_back(makeCell("a", 0.0, 10.0));
+    pair.push_back(makeCell("b", 8.0, 10.0));
+    sweepSegment(makeSegment(0, 100), pair, &cost);
+    check(xsites(pair) == ints(0, 10), "0/8 合并后仍从 0 开始");
+    checkNear(cost, 4.0, 1e-9, "0/8 合并代价 = (10-8)²");
+
+    // 不重叠时保持各自目标
+    vector<AbacusCell> apart;
+    apart.push_back(makeCell("a", 0.0, 10.0));
+    apart.push_back(makeCell("b", 20.0, 10.0));
+    sweepSegment(makeSegment(0, 100), apart, &cost);
+    check(xsites(apart) == ints(0, 20), "不重叠时不合并");
+    checkNear(cost, 0.0, 1e-9, "不重叠时代价为 0");
+}
+
+void testClumpSiteStep()
+{
+    printf("[#4] clump：site 网格\n");
+
+    AbacusSegment seg = makeSegment(0, 50, 2.0, 0.0);
+    vector<AbacusCell> cells;
+    cells.push_back(makeCell("a", 7.0, 4.0, 2.0));
+    double cost = -1.0;
+    sweepSegment(seg, cells, &cost);
+    check(cells[0].xSite == 4, "step=2 时 target 7 对齐到 site 4（x=8）");
+    checkNear(cost, 1.0, 1e-9, "step=2 代价 = (8-7)²");
+
+    // 带 origin 的段
+    AbacusSegment seg2 = makeSegment(0, 50, 2.0, 10.0);
+    vector<AbacusCell> c2;
+    c2.push_back(makeCell("a", 10.0, 4.0, 2.0));
+    sweepSegment(seg2, c2, &cost);
+    check(c2[0].xSite == 0, "origin=10, target=10 → site 0");
+}
+
+void testEngineTrialCommit()
+{
+    printf("[#4] engine：trial / commit\n");
+
+    AbacusSegment seg = makeSegment(0, 20);
+    AbacusEngine eng;
+
+    AbacusCell a = makeCell("a", 0.0, 10.0);
+    double cost = -1.0;
+    check(eng.trial(seg, a, &cost), "空段 trial 可行");
+    check(seg.cells.empty(), "trial 不修改段");
+    checkNear(cost, 0.0, 1e-9, "空段插入 target 0 代价 0");
+
+    eng.commit(seg, a);
+    check(seg.cells.size() == 1, "commit 后段内 1 个单元");
+    check(seg.usedSites == 10, "commit 后 usedSites = 10");
+    check(a.m->coor.x > -1e-6 && a.m->coor.x < 1e-6,
+          "commit 写回 Module::coor.x");
+
+    AbacusCell b = makeCell("b", 5.0, 10.0);
+    check(eng.trial(seg, b, &cost), "非空段 trial 可行");
+    checkNear(cost, 25.0, 1e-9, "插入 b 后整段代价 = 25");
+    eng.commit(seg, b);
+    check(seg.cells.size() == 2, "commit 后段内 2 个单元");
+    check(seg.cells[0].m->name == "a" && seg.cells[1].m->name == "b",
+          "段内按 targetX 排序");
+    check(seg.usedSites == 20, "usedSites 累加到 20");
+
+    // 不可行：段长 20 已用 20，再插 10
+    AbacusCell c = makeCell("c", 30.0, 10.0);
+    check(!eng.trial(seg, c, &cost), "段满时 trial 返回不可行");
+
+    // 相同 targetX：插入顺序由名字决定，与提交先后无关
+    AbacusSegment seg2 = makeSegment(0, 100);
+    AbacusEngine eng2;
+    eng2.commit(seg2, makeCell("b", 0.0, 10.0));
+    eng2.commit(seg2, makeCell("a", 0.0, 10.0));
+    check(seg2.cells.size() == 2, "同目标两个单元都已提交");
+    check(seg2.cells[0].m->name == "a" && seg2.cells[1].m->name == "b",
+          "同目标单元按名字排序（a 在前）");
+    check(seg2.cells[0].xSite == 0 && seg2.cells[1].xSite == 10,
+          "同目标单元位置 0,10");
+}
+
 } // namespace
 
 int main()
@@ -332,6 +509,10 @@ int main()
     testModelSiteStep();
     testModelRowOrderAndEdges();
     testModelFixedNodeIsObstacle();
+    testClumpBasics();
+    testClumpOverlap();
+    testClumpSiteStep();
+    testEngineTrialCommit();
 
     printf("\n结果: 通过 %d, 失败 %d\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

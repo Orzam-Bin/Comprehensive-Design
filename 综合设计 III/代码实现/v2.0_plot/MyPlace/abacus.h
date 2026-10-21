@@ -73,11 +73,25 @@ bool sweepSegment(const AbacusSegment &seg,
                   std::vector<AbacusCell> &cells,
                   double *outCost);
 
+/** sweep 的内部 clump 快照。放在头文件里是为了让引擎复用缓冲区。 */
+struct AbacusClump
+{
+    AbacusClump()
+        : first(0), last(0), width(0), count(0), sumTarget(0.0), x(0) {}
+
+    int    first;      // cells 下标
+    int    last;
+    int    width;      // site 数
+    int    count;      // 单元数
+    double sumTarget;  // Σ(targetU - offset)，optimal x = sumTarget / count
+    int    x;          // 合法左边界（site 单位）
+};
+
 /**
  * 复用缓冲区的试探/提交引擎。
  *
  * trial() 不修改 seg；commit() 会把单元插入 seg.cells 并写回 Module
- * 的 coor/center。两者都调用同一个 sweepSegment，保证「试探看到的
+ * 的 coor/center。两者都调用同一个 sweep，保证「试探看到的
  * 位置」与「提交后的位置」一致。
  */
 class AbacusEngine
@@ -98,7 +112,8 @@ public:
     int trials() const { return trials_; }
 
 private:
-    std::vector<AbacusCell> scratch_;
+    std::vector<AbacusCell>  scratch_;
+    std::vector<AbacusClump> clumps_;
     int trials_;
 };
 

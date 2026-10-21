@@ -464,6 +464,13 @@ int main(int argc, char *argv[])
         else if (wantQuad)     legalizeInput = "quad";
         else if (wantCluster)  legalizeInput = "cluster";
         else if (wantRandom)   legalizeInput = "random";
+        else if (!plotFrom.empty())
+        {
+            // 从文件名推断来源，便于 CSV 区分 eplace / quad / cluster
+            if (plotFrom.find("_eplace") != string::npos)      legalizeInput = "eplace";
+            else if (plotFrom.find("_quad") != string::npos)   legalizeInput = "quad";
+            else if (plotFrom.find("_cluster") != string::npos) legalizeInput = "cluster";
+        }
 
         PLACEMENT::LegalizeResult lres;
         const int legalizeRc = PLACEMENT::legalize(*placedata, lopt, lres);

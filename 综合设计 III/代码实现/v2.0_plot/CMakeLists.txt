@@ -36,6 +36,8 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/density_grad.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/wirelength.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/abacus.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/legalize.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
     ${PROJECT_SOURCE_DIR}/Plot/transform.cpp
@@ -100,3 +102,15 @@ add_executable(
 )
 target_link_libraries(task6_tests "-lpthread -lm -ldl -lX11")
 add_test(NAME task6_unit_tests COMMAND task6_tests)
+
+# ---- 任务7 单元测试 ----
+# 合法化只依赖 PlaceData 与 myplace.cpp 的 HPWL/边界工具，
+# 不需要 CImg、FFTW3 或解析层。
+add_executable(
+    task7_tests
+    ${PROJECT_SOURCE_DIR}/Test/test_task7.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/abacus.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/legalize.cpp
+)
+add_test(NAME task7_unit_tests COMMAND task7_tests)

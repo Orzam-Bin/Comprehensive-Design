@@ -2,7 +2,7 @@
 #
 # 验证任务3 的 BookShelf 解析器输出是否与课堂测试1 的参考输出逐字符一致。
 #
-# 用法：  bash "综合设计 III/code/tests/classroom/verify.sh"
+# 用法：  bash code/tests/classroom/verify.sh
 #
 # expect 存在 expected_adaptec1.txt 里（由课堂测试 PDF 的文本层提取）。
 

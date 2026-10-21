@@ -1,4 +1,4 @@
-== KLayout 核对: /home/orzam/桌面/Comprehensive-Design/综合设计 III/实验/figures/task6/gds/thin1_eplace.gds ==
+== KLayout 核对: code/experiments/figures/task6/gds/thin1_eplace.gds ==
   top_cell=TOP dbu=0.001000 cells=1
   [PASS] 顶层单元名为 TOP
   [PASS] DBU = 0.001 um
@@ -10,7 +10,7 @@
   [PASS] layer 10 bbox 与 .scl 核心区一致
   [PASS] 顶层 bbox 与 .pl/.nodes 一致
 结果: PASS
-== KLayout 核对: /home/orzam/桌面/Comprehensive-Design/综合设计 III/实验/figures/task6/gds/adaptec1_eplace.gds ==
+== KLayout 核对: code/experiments/figures/task6/gds/adaptec1_eplace.gds ==
   top_cell=TOP dbu=0.001000 cells=1
   [PASS] 顶层单元名为 TOP
   [PASS] DBU = 0.001 um
@@ -22,7 +22,7 @@
   [PASS] layer 10 bbox 与 .scl 核心区一致
   [PASS] 顶层 bbox 与 .pl/.nodes 一致
 结果: PASS
-== KLayout 核对: /home/orzam/桌面/Comprehensive-Design/综合设计 III/实验/figures/task6/gds/adaptec4_eplace.gds ==
+== KLayout 核对: code/experiments/figures/task6/gds/adaptec4_eplace.gds ==
   top_cell=TOP dbu=0.001000 cells=1
   [PASS] 顶层单元名为 TOP
   [PASS] DBU = 0.001 um

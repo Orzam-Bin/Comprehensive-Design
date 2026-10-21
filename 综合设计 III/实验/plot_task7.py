@@ -155,7 +155,8 @@ def summary():
     for i, (a, b) in enumerate(zip(ov_b, ov_a)):
         ax.text(i - width / 2, a, "%.2g" % float(rows[names[i]]["overlap_area_before"]),
                 ha="center", va="bottom", fontsize=8)
-        ax.text(i + width / 2, b, "0", ha="center", va="bottom", fontsize=8)
+        ax.text(i + width / 2, b, "%.2g" % float(rows[names[i]]["overlap_area_after"]),
+                ha="center", va="bottom", fontsize=8)
     style(ax)
     fig.tight_layout()
     out = os.path.join(FIGDIR, "task7_overlap.png")

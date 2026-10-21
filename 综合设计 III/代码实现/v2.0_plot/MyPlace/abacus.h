@@ -45,12 +45,10 @@ struct AbacusCell
 struct AbacusSegment
 {
     AbacusSegment()
-        : rowIndex(-1), y(0.0), height(0.0), origin(0.0), step(1.0),
+        : y(0.0), origin(0.0), step(1.0),
           loSite(0), hiSite(0), usedSites(0), cost(0.0) {}
 
-    int    rowIndex;    // 所属 SiteRow 的下标（调试用）
     double y;           // 行底边 = SiteRow::bottom
-    double height;      // 行高
     double origin;      // SiteRow::start.x
     double step;        // SiteRow::step
     int    loSite;      // 段左端（site 单位）

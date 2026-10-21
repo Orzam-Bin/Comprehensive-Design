@@ -20,6 +20,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -350,7 +351,6 @@ AbacusSegment makeSegment(int loSite, int hiSite, double step = 1.0,
     s.step = step;
     s.origin = origin;
     s.y = y;
-    s.height = 12.0;
     return s;
 }
 
@@ -833,6 +833,42 @@ void testLegalizeResultMetrics()
     check(res.after.fixedOverlapPairs == 0, "合法化后固定重叠 0");
 }
 
+void testSaveFixedTag()
+{
+    printf("[#7] 保存 /FIXED 标记\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+
+    Module *fixedNode = new Module(0, "fixed_node", 10.0f, 12.0f);
+    fixedNode->coor.x = 20.0f;
+    fixedNode->coor.y = 0.0f;
+    fixedNode->center.x = 25.0f;
+    fixedNode->center.y = 6.0f;
+    fixedNode->isFixed = true;
+    db.Nodes.push_back(fixedNode);
+
+    addCell(db, "movable", 10.0f, 12.0f, 0.0f, 0.0f);
+
+    const char *path = "/tmp/task7_save_test.pl";
+    check(PLACEMENT::savePlacement(db, path) == 0, "savePlacement 返回成功");
+
+    std::ifstream fin(path);
+    std::string line;
+    bool fixedTag = false, movableTag = false;
+    while (std::getline(fin, line))
+    {
+        if (line.find("fixed_node") != std::string::npos &&
+            line.find("/FIXED") != std::string::npos)
+            fixedTag = true;
+        if (line.find("movable") != std::string::npos &&
+            line.find("/FIXED") == std::string::npos)
+            movableTag = true;
+    }
+    check(fixedTag, "db.Nodes 中 isFixed 的单元写回 /FIXED");
+    check(movableTag, "可移动单元不写 /FIXED");
+}
+
 void testLegalizeDenseRandom()
 {
     printf("[#7] 端到端：随机密集布局\n");
@@ -906,6 +942,7 @@ int main()
     testLegalizeHPWL();
     testMeasureLayout();
     testLegalizeResultMetrics();
+    testSaveFixedTag();
     testLegalizeDenseRandom();
     testLegalizeNoRows();
 

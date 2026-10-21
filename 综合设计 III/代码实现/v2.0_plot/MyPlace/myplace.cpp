@@ -180,12 +180,16 @@ int savePlacement(const PlaceData &db, const string &path)
     // 使输出不再是精度瓶颈（Module::center 是 float，本身约 5e-4）。
     fout << setprecision(9);
 
-    // 可移动单元与终端都写出来，位置都用左下角，与输入 .pl 的语义一致
+    // 可移动单元与终端都写出来，位置都用左下角，与输入 .pl 的语义一致。
+    // db.Nodes 里也可能有 isFixed 的普通单元（输入 .pl 标了 /FIXED）；
+    // 必须原样写回 /FIXED，否则「读入 → 合法化 → 保存」会把它变成可移动。
     for (size_t i = 0; i < db.Nodes.size(); i++)
     {
         Module *m = db.Nodes[i];
         fout << m->name << "\t" << m->coor.x << "\t" << m->coor.y
-             << "\t:\t" << orientName(m->orientation) << "\n";
+             << "\t:\t" << orientName(m->orientation);
+        if (m->isFixed) fout << "\t/FIXED";
+        fout << "\n";
     }
     for (size_t i = 0; i < db.Terminals.size(); i++)
     {

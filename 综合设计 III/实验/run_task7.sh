@@ -52,25 +52,35 @@ mkdir -p "$OUT" "$BMP" "$META" "$PLACE" "$LOGS"
 check_outputs() {
     local missing=0
     for ds in "${DATASETS[@]}"; do
+        local ok=1
         local legal="$OUT/${ds}_legal.png"
         local before="$OUT/${ds}_before.png"
         local compare="$OUT/${ds}_compare.png"
         for f in "$legal" "$before" "$compare"; do
             if [ ! -s "$f" ]; then
                 echo "[check] 缺少或为空: $f" >&2
-                missing=$((missing + 1))
+                ok=0
             fi
         done
         if [ -s "$PLACE/${ds}_legal.pl" ] && [ -s "$PLACE/${ds}_eplace.pl" ]; then
-            python3 "$HERE/verify_task7.py" \
+            if ! python3 "$HERE/verify_task7.py" \
                 "$DATA/$ds" "$ds" \
-                "$PLACE/${ds}_eplace.pl" "$PLACE/${ds}_legal.pl" "$CSV" \
-                || { echo "[check] verify 失败: $ds" >&2; missing=$((missing + 1)); }
+                "$PLACE/${ds}_eplace.pl" "$PLACE/${ds}_legal.pl" "$CSV"; then
+                echo "[check] verify 失败: $ds" >&2
+                ok=0
+            fi
+        else
+            echo "[check] 缺少布局结果: $PLACE/${ds}_eplace.pl 或 ${ds}_legal.pl" >&2
+            ok=0
         fi
-        echo "[check] OK $ds"
+        if [ "$ok" -eq 1 ]; then
+            echo "[check] OK $ds"
+        else
+            missing=$((missing + 1))
+        fi
     done
     if [ "$missing" -ne 0 ]; then
-        echo "[check] $missing 项缺失/失败" >&2
+        echo "[check] $missing 个数据集缺失/失败" >&2
         return 1
     fi
 }
@@ -80,7 +90,27 @@ if [ "${1:-}" = "--check" ]; then
     exit $?
 fi
 
-rm -f "$CSV"
+# 只重跑部分数据集时，保留 CSV 里其他数据集的行；全集重跑则全部清空。
+# （placements/ 被 .gitignore 忽略，但 task7_summary.csv 是入库的。）
+if [ -s "$CSV" ]; then
+    python3 - "$CSV" "${DATASETS[@]}" <<'PY'
+import csv
+import sys
+
+path = sys.argv[1]
+keep = set(sys.argv[2:])
+with open(path) as f:
+    rows = list(csv.DictReader(f))
+    fields = list(rows[0].keys()) if rows else []
+if fields:
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
+        w.writeheader()
+        for r in rows:
+            if r.get("dataset") not in keep:
+                w.writerow(r)
+PY
+fi
 
 for ds in "${DATASETS[@]}"; do
     width=1600

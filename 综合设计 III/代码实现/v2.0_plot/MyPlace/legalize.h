@@ -87,13 +87,12 @@ struct LegalizeResult
 struct LegalizeRowInfo
 {
     LegalizeRowInfo()
-        : y(0.0), height(0.0), origin(0.0), endX(0.0), step(1.0),
+        : y(0.0), height(0.0), origin(0.0), step(1.0),
           firstSegment(0), segmentCount(0) {}
 
     double y;
     double height;
     double origin;
-    double endX;
     double step;
     int    firstSegment;   // 该行第一个自由段在 segments 中的下标
     int    segmentCount;   // 该行自由段数

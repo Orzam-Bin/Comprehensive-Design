@@ -146,11 +146,19 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (!hasFlag(argc, argv, "--legalize") &&
-        !optValue(argc, argv, "--legalize-csv", "").empty())
+    if (!wantLegalize)
     {
-        cerr << "--legalize-csv 需要同时指定 --legalize" << endl;
-        return 1;
+        const bool hasLegalizeTuning =
+            !optValue(argc, argv, "--legalize-csv", "").empty() ||
+            !optValue(argc, argv, "--legalize-window", "").empty() ||
+            !optValue(argc, argv, "--legalize-segments", "").empty() ||
+            !optValue(argc, argv, "--legalize-y-weight", "").empty() ||
+            hasFlag(argc, argv, "--legalize-trace");
+        if (hasLegalizeTuning)
+        {
+            cerr << "合法化选项需要同时指定 --legalize" << endl;
+            return 1;
+        }
     }
 
     if (!plotMeta.empty() && !wantPlot)

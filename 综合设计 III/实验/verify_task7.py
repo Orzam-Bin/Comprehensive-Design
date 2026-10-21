@@ -87,8 +87,11 @@ def overlap_area(a, b):
 
 
 def build_segments(rows, obstacles):
-    """每行的自由段；obstacles 是固定矩形 (x0,y0,x1,y1)。"""
-    out = {}
+    """给每个 row 挂上自由段 segs；obstacles 是固定矩形 (x0,y0,x1,y1)。
+
+    直接挂在 row 对象上，而不是按 y 建 dict：.scl 允许多个 CoreRow
+    共享同一个 Coordinate（多 subrow），按 y 作 key 会互相覆盖。
+    """
     for r in rows:
         y0, y1 = r["y"], r["y"] + r["h"]
         blocked = []
@@ -115,8 +118,7 @@ def build_segments(rows, obstacles):
             cursor = max(cursor, b)
         if r["end"] > cursor + 1e-9:
             segs.append((cursor, r["end"]))
-        out[r["y"]] = segs
-    return out
+        r["segs"] = segs
 
 
 def match_row(rows, ys, y):
@@ -132,7 +134,7 @@ def match_row(rows, ys, y):
     return best[1]
 
 
-def check_layout(design, rows, segments, fixed_by_row, label):
+def check_layout(design, rows, label):
     fails = []
     movable = [c for c in design.movable if not c.is_fixed]
     ys = [r["y"] for r in rows]
@@ -154,11 +156,12 @@ def check_layout(design, rows, segments, fixed_by_row, label):
     # 段内检查：每个单元必须落在所在行的某个自由段里
     bad_seg = 0
     by_row = {}
+    row_by_id = {}
     for c in movable:
         r = match_row(rows, ys, c.y)
         if r is None:
             continue
-        segs = segments.get(r["y"], [])
+        segs = r.get("segs", [])
         ok = False
         for a, b in segs:
             if c.x >= a - EPS and c.x + c.width <= b + EPS:
@@ -166,12 +169,14 @@ def check_layout(design, rows, segments, fixed_by_row, label):
                 break
         if not ok:
             bad_seg += 1
-        by_row.setdefault(r["y"], []).append(c)
+        rid = id(r)
+        row_by_id[rid] = r
+        by_row.setdefault(rid, []).append(c)
 
     # 可移动–可移动：同一行内按 x 扫描（行对齐后跨行不会重叠）
     mm_pairs = 0
     mm_area = 0.0
-    for y, cells in by_row.items():
+    for rid, cells in by_row.items():
         cells.sort(key=lambda c: c.x)
         active = []
         for c in cells:
@@ -187,8 +192,8 @@ def check_layout(design, rows, segments, fixed_by_row, label):
     # 可移动–固定：逐行检查该行穿过的固定矩形
     mf_pairs = 0
     mf_area = 0.0
-    for y, cells in by_row.items():
-        fixed = fixed_by_row.get(y, [])
+    for rid, cells in by_row.items():
+        fixed = row_by_id[rid].get("fixed", [])
         for c in cells:
             rc = rect_of(c)
             for o in fixed:
@@ -261,16 +266,17 @@ def main():
     if moved_fixed:
         fails.append("固定终端/固定单元有 %d 个坐标被改动" % moved_fixed)
 
-    segments = build_segments(rows, obstacles)
+    build_segments(rows, obstacles)
 
     # 每行穿过的固定矩形，供固定重叠检查
-    fixed_by_row = {}
+    for r in rows:
+        r["fixed"] = []
     for o in obstacles:
         for r in rows:
             if o[3] > r["y"] + 1e-9 and o[1] < r["y"] + r["h"] - 1e-9:
-                fixed_by_row.setdefault(r["y"], []).append(o)
+                r["fixed"].append(o)
 
-    f_after, st_after = check_layout(after, rows, segments, fixed_by_row, "after")
+    f_after, st_after = check_layout(after, rows, "after")
     fails.extend(f_after)
 
     hpwl_before = bookshelf.total_hpwl(before)

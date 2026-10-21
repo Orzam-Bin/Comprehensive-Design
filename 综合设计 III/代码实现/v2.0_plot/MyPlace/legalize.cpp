@@ -353,7 +353,6 @@ struct WorkCell
     double  targetY;
     double  origX;      // 合法化前的左下角，用于位移统计
     double  origY;
-    int     srcIndex;   // 原始 db.Nodes 下标（调试/位移统计）
 };
 
 bool workCellLess(const WorkCell &a, const WorkCell &b)
@@ -476,7 +475,7 @@ void collectCandidateRows(const LegalizeModel &model, double targetY, int window
  * 每个单元先用 trial 在候选段上试放，选 cost 最小的段，再 commit。
  * 窗口内无可行段时把窗口翻倍；全部行都不行才计入 unplaced。
  */
-int placeAllCells(PlaceData &db, LegalizeModel &model,
+int placeAllCells(LegalizeModel &model,
                   const LegalizeOptions &opt,
                   std::vector<WorkCell> &cells,
                   int *trialsOut, int *unplacedOut, int *unsupportedOut)
@@ -626,7 +625,6 @@ void buildLegalizeModel(const PlaceData &db, LegalizeModel &model)
         info.y = r.y;
         info.height = r.height;
         info.origin = r.origin;
-        info.endX = r.endX;
         info.step = r.step;
         info.firstSegment = (int)model.segments.size();
 
@@ -640,9 +638,7 @@ void buildLegalizeModel(const PlaceData &db, LegalizeModel &model)
             if (!alignToSite(free[j], r, &loSite, &hiSite)) continue;
 
             AbacusSegment seg;
-            seg.rowIndex = r.srcIndex;
             seg.y = r.y;
-            seg.height = r.height;
             seg.origin = r.origin;
             seg.step = r.step;
             seg.loSite = loSite;
@@ -798,7 +794,6 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
         wc.targetY = (double)m->coor.y;
         wc.origX = wc.targetX;
         wc.origY = wc.targetY;
-        wc.srcIndex = (int)i;
         cells.push_back(wc);
     }
     res.cells = (int)cells.size();
@@ -811,7 +806,8 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
     int trials = 0;
     int unplaced = 0;
     int unsupported = 0;
-    placeAllCells(db, model, opt, cells, &trials, &unplaced, &unsupported);
+    const int placeRc = placeAllCells(model, opt, cells,
+                                      &trials, &unplaced, &unsupported);
 
     res.candidateTrials = trials;
     res.unplaced = unplaced;
@@ -839,14 +835,16 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
     res.after = measureLayout(db);
     res.seconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
-    const double needPct = 99.999;
+    // 验收口径是「100% 行/site 对齐、重叠面积 = 0」，不能留 99.999% /
+    // 1e-6 的模糊余量：adaptec4 上 4 个未对齐单元就能落在 99.99919%。
     const bool ok =
+        placeRc == 0 &&
         unplaced == 0 &&
-        res.after.rowAlignmentPct >= needPct &&
-        res.after.siteAlignmentPct >= needPct &&
+        res.after.rowAlignmentPct >= 100.0 &&
+        res.after.siteAlignmentPct >= 100.0 &&
         res.after.outOfCore == 0 &&
-        res.after.overlapArea <= 1e-6 &&
-        res.after.fixedOverlapArea <= 1e-6;
+        res.after.overlapArea <= 0.0 &&
+        res.after.fixedOverlapArea <= 0.0;
 
     return ok ? 0 : 1;
 }

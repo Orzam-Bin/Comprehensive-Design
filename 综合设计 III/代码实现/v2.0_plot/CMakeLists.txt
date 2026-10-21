@@ -108,5 +108,6 @@ add_executable(
     task7_tests
     ${PROJECT_SOURCE_DIR}/Test/test_task7.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/myplace.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/legalize.cpp
 )
 add_test(NAME task7_unit_tests COMMAND task7_tests)

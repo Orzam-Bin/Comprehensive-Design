@@ -117,13 +117,16 @@ def main():
     if coarse_rows:
         write_csv("cluster_coarsening.csv", ["dataset", "level", "clusters"], coarse_rows)
 
-    # 终端打印一张对齐的表
+    # 终端打印一张对齐的表。
+    # 表头用 ASCII：中文在终端占 2 个字符宽度，而 %-Ns 按字符数补空格，
+    # 用中文表头会让列标题和数字错位，看起来像"内存都是 0"。
     print()
-    print("%-9s %-10s %16s %10s %10s %8s %8s %6s" %
-          ("数据集", "算法", "HPWL", "vs随机%", "vs初始%", "耗时s", "内存MB", "越界"))
-    print("-" * 84)
+    print("%-9s %-10s %16s %10s %10s %8s %8s %9s" %
+          ("dataset", "algorithm", "HPWL", "vs_rand%", "vs_init%",
+           "time_s", "mem_MB", "out_core"))
+    print("-" * 88)
     for r in rows:
-        print("%-9s %-10s %16.0f %10.2f %10.2f %8.2f %8.1f %6s" %
+        print("%-9s %-10s %16.0f %10.2f %10.2f %8.2f %8.1f %9s" %
               (r["dataset"], r["algorithm"], r["hpwl"], r["improve_vs_random_pct"],
                r["improve_vs_initial_pct"], float(r["time_s"]), r["memory_mb"],
                r["out_of_core"]))

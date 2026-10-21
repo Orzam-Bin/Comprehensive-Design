@@ -5,7 +5,9 @@
 # 用法：
 #   bash code/experiments/scripts/run_task5.sh [MAX_ITER] [BINS] [TARGET_DENSITY]
 #
-# 默认：MAX_ITER=500, BINS=512, TARGET_DENSITY=0.8
+# 默认：MAX_ITER=200, BINS=512, TARGET_DENSITY=0.8
+# 200 是任务5 实验报告与任务6/7 文档采用的口径；程序内部默认上限是 500，
+# 但这会让 HPWL/τ 与报告中的数字不一致，所以实验脚本默认停在 200。
 # 生成物：
 #   code/experiments/results/placements/*.pl   布局结果（不入库）
 #   code/experiments/results/task5_summary.csv 结果汇总（入库）
@@ -19,7 +21,7 @@ ROOT="$(cd "$EXP/.." && pwd)"
 BIN="$ROOT/build/myplace"
 DATA="$ROOT/data/BookShelf"
 
-MAX_ITER="${1:-500}"
+MAX_ITER="${1:-200}"
 BINS="${2:-512}"
 TARGET="${3:-0.8}"
 

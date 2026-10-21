@@ -61,14 +61,14 @@ target_link_libraries(myplace ${FFTW3_LIBRARY})
 # 这样它也不需要 CImg 和 X11。
 enable_testing()
 add_executable(
-    myplace_tests
+    task4_tests
     ${PROJECT_SOURCE_DIR}/tests/unit/test_task4.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/myplace.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/sparse_solver.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/quadratic.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/clustering.cpp
 )
-add_test(NAME task4_unit_tests COMMAND myplace_tests)
+add_test(NAME task4_unit_tests COMMAND task4_tests)
 
 # ---- 任务5 单元测试（骨架） ----
 # 目前只验证测试框架与公共数据结构；density / dct / wirelength 等模块

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <limits>
 
 // ===========================================================================
@@ -182,6 +183,233 @@ bool alignToSite(const Interval &free, const RowBuild &row,
     return true;
 }
 
+/** 待合法化的可移动单元（坐标在进入主循环前固定）。 */
+struct WorkCell
+{
+    Module *m;
+    double  targetX;
+    double  targetY;
+    double  origX;      // 合法化前的左下角，用于位移统计
+    double  origY;
+    int     srcIndex;   // 原始 db.Nodes 下标（调试/位移统计）
+};
+
+bool workCellLess(const WorkCell &a, const WorkCell &b)
+{
+    if (a.targetX != b.targetX) return a.targetX < b.targetX;
+    if (a.targetY != b.targetY) return a.targetY < b.targetY;
+    return a.m->name < b.m->name;
+}
+
+/** 单元在给定 site 宽度下占几个 site；向上取整，避免右边溢出。 */
+int widthSitesOf(const Module *m, double step)
+{
+    if (!m || !(m->width > 0.0f) || !(step > 0.0)) return 0;
+    int w = (int)std::ceil((double)m->width / step - 1e-9);
+    return w < 1 ? 1 : w;
+}
+
+/** 目标 x 到段 [loSite, hiSite] 的距离（site 单位，0 表示落在段内）。 */
+double segmentDistanceSites(const AbacusSegment &s, double u, int widthSites)
+{
+    const double lo = (double)s.loSite;
+    const double hi = (double)s.hiSite;
+    if (u + (double)widthSites <= lo) return lo - (u + (double)widthSites);
+    if (u >= hi) return u - hi;
+    return 0.0;
+}
+
+/**
+ * 收集一行里离目标最近的若干可行自由段。
+ *
+ * 段按 x 升序存放；先用二分定位目标 x 附近，再在局部窗口里按距离排序。
+ * 如果局部段全部放不下（碎片化严重时可能发生），再扫整行兜底。
+ */
+void collectCandidateSegments(const LegalizeModel &model,
+                              const LegalizeRowInfo &row,
+                              double targetX, int widthSites, int maxSegs,
+                              std::vector<std::pair<double, int> > &out)
+{
+    out.clear();
+    if (row.segmentCount <= 0 || maxSegs <= 0) return;
+
+    const int first = row.firstSegment;
+    const int last = first + row.segmentCount;   // 半开
+    const double u = (targetX - row.origin) / row.step;
+
+    // 第一个满足 hiSite >= u 的段
+    int lo = first, hi = last;
+    while (lo < hi)
+    {
+        const int mid = lo + (hi - lo) / 2;
+        if ((double)model.segments[mid].hiSite < u) lo = mid + 1;
+        else                                        hi = mid;
+    }
+    int pos = lo;
+    if (pos >= last) pos = last - 1;
+    if (pos < first) pos = first;
+
+    const int radius = maxSegs * 2 + 1;
+    const int a = std::max(first, pos - radius);
+    const int b = std::min(last - 1, pos + radius);
+
+    for (int i = a; i <= b; ++i)
+    {
+        const AbacusSegment &s = model.segments[i];
+        if (s.usedSites + widthSites > s.lengthSites()) continue;
+        out.push_back(std::make_pair(segmentDistanceSites(s, u, widthSites), i));
+    }
+
+    // 局部窗口全满：扫整行，避免因为碎片化把单元推到很远的行
+    if (out.empty() && (b - a + 1) < row.segmentCount)
+    {
+        for (int i = first; i < last; ++i)
+        {
+            const AbacusSegment &s = model.segments[i];
+            if (s.usedSites + widthSites > s.lengthSites()) continue;
+            out.push_back(std::make_pair(segmentDistanceSites(s, u, widthSites), i));
+        }
+    }
+
+    std::sort(out.begin(), out.end());
+    if ((int)out.size() > maxSegs) out.resize((size_t)maxSegs);
+}
+
+/** 候选行：最近行上下各 window 行，按 |dy| 升序。 */
+void collectCandidateRows(const LegalizeModel &model, double targetY, int window,
+                          std::vector<int> &out)
+{
+    out.clear();
+    const int n = (int)model.rows.size();
+    if (n <= 0) return;
+
+    int lo = 0, hi = n;
+    while (lo < hi)
+    {
+        const int mid = lo + (hi - lo) / 2;
+        if (model.rows[mid].y < targetY) lo = mid + 1;
+        else                             hi = mid;
+    }
+    int center = lo;
+    if (center >= n) center = n - 1;
+    if (center < 0)  center = 0;
+
+    const int a = std::max(0, center - window);
+    const int b = std::min(n - 1, center + window);
+    for (int i = a; i <= b; ++i) out.push_back(i);
+
+    std::sort(out.begin(), out.end(),
+              [&model, targetY](int lhs, int rhs)
+              {
+                  const double dl = std::fabs(model.rows[lhs].y - targetY);
+                  const double dr = std::fabs(model.rows[rhs].y - targetY);
+                  if (dl != dr) return dl < dr;
+                  return lhs < rhs;
+              });
+}
+
+/**
+ * 主插入循环。返回 0 表示所有可移动单元都落位。
+ *
+ * 每个单元先用 trial 在候选段上试放，选 cost 最小的段，再 commit。
+ * 窗口内无可行段时把窗口翻倍；全部行都不行才计入 unplaced。
+ */
+int placeAllCells(PlaceData &db, LegalizeModel &model,
+                  const LegalizeOptions &opt,
+                  std::vector<WorkCell> &cells,
+                  int *trialsOut, int *unplacedOut, int *unsupportedOut)
+{
+    int unplaced = 0;
+    int unsupported = 0;
+
+    double maxRowHeight = 0.0;
+    for (size_t i = 0; i < model.rows.size(); ++i)
+        maxRowHeight = std::max(maxRowHeight, model.rows[i].height);
+
+    AbacusEngine engine;
+    std::vector<int> rowIdx;
+    std::vector<std::pair<double, int> > segs;
+
+    const int nRows = (int)model.rows.size();
+
+    for (size_t ci = 0; ci < cells.size(); ++ci)
+    {
+        WorkCell &wc = cells[ci];
+        Module *m = wc.m;
+        if (!m) continue;
+
+        if ((double)m->height > maxRowHeight + 1e-6)
+        {
+            ++unsupported;
+            continue;
+        }
+
+        double bestCost = std::numeric_limits<double>::infinity();
+        int bestSeg = -1;
+        int bestWidthSites = 0;
+
+        int window = std::max(1, opt.rowWindow);
+        bool placed = false;
+
+        while (!placed && nRows > 0)
+        {
+            collectCandidateRows(model, wc.targetY, window, rowIdx);
+
+            for (size_t ri = 0; ri < rowIdx.size(); ++ri)
+            {
+                const LegalizeRowInfo &row = model.rows[rowIdx[ri]];
+                if ((double)m->height > row.height + 1e-6) continue;
+
+                const int wSites = widthSitesOf(m, row.step);
+                if (wSites <= 0) continue;
+
+                collectCandidateSegments(model, row, wc.targetX, wSites,
+                                         opt.segmentsPerRow, segs);
+
+                for (size_t si = 0; si < segs.size(); ++si)
+                {
+                    const int segIdx = segs[si].second;
+                    const AbacusSegment &seg = model.segments[segIdx];
+
+                    AbacusCell ac(m, wc.targetX, wSites);
+                    double newCost = 0.0;
+                    if (!engine.trial(seg, ac, &newCost)) continue;
+
+                    const double dy = row.y - wc.targetY;
+                    const double cost = (newCost - seg.cost) +
+                                        opt.yWeight * dy * dy;
+
+                    if (cost < bestCost - 1e-12)
+                    {
+                        bestCost = cost;
+                        bestSeg = segIdx;
+                        bestWidthSites = wSites;
+                    }
+                }
+            }
+
+            if (bestSeg >= 0)
+            {
+                AbacusCell ac(m, wc.targetX, bestWidthSites);
+                engine.commit(model.segments[bestSeg], ac);
+                placed = true;
+                break;
+            }
+
+            if (window >= nRows) break;
+            window = std::min(nRows, window * 2);
+        }
+
+        if (!placed) ++unplaced;
+    }
+
+    if (trialsOut)      *trialsOut = engine.trials();
+    if (unplacedOut)    *unplacedOut = unplaced;
+    if (unsupportedOut) *unsupportedOut = unsupported;
+
+    return (unplaced == 0) ? 0 : 1;
+}
+
 } // anonymous namespace
 
 void buildLegalizeModel(const PlaceData &db, LegalizeModel &model)
@@ -253,6 +481,70 @@ void buildLegalizeModel(const PlaceData &db, LegalizeModel &model)
         info.segmentCount = count;
         model.rows.push_back(info);
     }
+}
+
+int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
+{
+    const clock_t t0 = clock();
+    res = LegalizeResult();
+
+    LegalizeModel model;
+    buildLegalizeModel(db, model);
+    res.rows = (int)model.rows.size();
+    res.segments = (int)model.segments.size();
+
+    std::vector<WorkCell> cells;
+    cells.reserve(db.Nodes.size());
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        Module *m = db.Nodes[i];
+        if (!m || m->isFixed) continue;
+
+        WorkCell wc;
+        wc.m = m;
+        wc.targetX = (double)m->coor.x;
+        wc.targetY = (double)m->coor.y;
+        wc.origX = wc.targetX;
+        wc.origY = wc.targetY;
+        wc.srcIndex = (int)i;
+        cells.push_back(wc);
+    }
+    res.cells = (int)cells.size();
+
+    res.hpwlBefore = calcTotalHPWL(db);
+
+    std::sort(cells.begin(), cells.end(), workCellLess);
+
+    int trials = 0;
+    int unplaced = 0;
+    int unsupported = 0;
+    placeAllCells(db, model, opt, cells, &trials, &unplaced, &unsupported);
+
+    res.candidateTrials = trials;
+    res.unplaced = unplaced;
+    res.unsupported = unsupported;
+
+    for (size_t i = 0; i < cells.size(); ++i)
+    {
+        const WorkCell &wc = cells[i];
+        const double dx = (double)wc.m->coor.x - wc.origX;
+        const double dy = (double)wc.m->coor.y - wc.origY;
+        const double ax = std::fabs(dx);
+        const double ay = std::fabs(dy);
+
+        res.displacementL1 += ax + ay;
+        res.displacementL2 += dx * dx + dy * dy;
+        res.displacementMax = std::max(res.displacementMax, ax + ay);
+    }
+
+    res.hpwlAfter = calcTotalHPWL(db);
+    if (res.hpwlBefore > 0.0)
+        res.hpwlDeltaPct = 100.0 * (res.hpwlAfter - res.hpwlBefore) / res.hpwlBefore;
+    else
+        res.hpwlDeltaPct = 0.0;
+
+    res.seconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    return (unplaced == 0) ? 0 : 1;
 }
 
 } // namespace PLACEMENT

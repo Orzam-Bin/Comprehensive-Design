@@ -497,6 +497,267 @@ void testEngineTrialCommit()
           "同目标单元位置 0,10");
 }
 
+// ---------------------------------------------------------------------------
+// #5 端到端：候选段 + 主插入循环
+// ---------------------------------------------------------------------------
+
+bool overlapModuleRect(const Module *a, const Module *b)
+{
+    const double w = std::min((double)a->coor.x + a->width,
+                              (double)b->coor.x + b->width) -
+                     std::max((double)a->coor.x, (double)b->coor.x);
+    const double h = std::min((double)a->coor.y + a->height,
+                              (double)b->coor.y + b->height) -
+                     std::max((double)a->coor.y, (double)b->coor.y);
+    return w > 1e-9 && h > 1e-9;
+}
+
+int movableOverlapPairs(const PlaceData &db)
+{
+    int pairs = 0;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *a = db.Nodes[i];
+        if (!a || a->isFixed) continue;
+        for (size_t j = i + 1; j < db.Nodes.size(); ++j)
+        {
+            const Module *b = db.Nodes[j];
+            if (!b || b->isFixed) continue;
+            if (overlapModuleRect(a, b)) ++pairs;
+        }
+    }
+    return pairs;
+}
+
+int fixedOverlapPairs(const PlaceData &db)
+{
+    int pairs = 0;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *a = db.Nodes[i];
+        if (!a || a->isFixed) continue;
+        for (size_t j = 0; j < db.Terminals.size(); ++j)
+            if (overlapModuleRect(a, db.Terminals[j])) ++pairs;
+    }
+    return pairs;
+}
+
+/** 每个可移动单元是否都在某行的 [start,end] 内，且 x 对齐到 site。 */
+bool allOnRowAndSite(const PlaceData &db, int *badRow, int *badSite)
+{
+    int br = 0, bs = 0;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (!m || m->isFixed) continue;
+
+        bool rowOk = false;
+        for (size_t r = 0; r < db.SiteRows.size(); ++r)
+        {
+            const SiteRow &sr = db.SiteRows[r];
+            if (fabs((double)m->coor.y - sr.bottom) > 1e-3) continue;
+            if ((double)m->height > sr.height + 1e-6) continue;
+            if ((double)m->coor.x < sr.start.x - 1e-3) continue;
+            if ((double)m->coor.x + m->width > sr.end.x + 1e-3) continue;
+
+            const double u = ((double)m->coor.x - sr.start.x) / sr.step;
+            if (fabs(u - round(u)) > 1e-3) ++bs;
+            rowOk = true;
+            break;
+        }
+        if (!rowOk) ++br;
+    }
+    if (badRow) *badRow = br;
+    if (badSite) *badSite = bs;
+    return br == 0 && bs == 0;
+}
+
+void testLegalizeSingleRow()
+{
+    printf("[#5] 端到端：单行重叠\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    addCell(db, "a", 10.0f, 12.0f, 0.0f, 3.0f);
+    addCell(db, "b", 10.0f, 12.0f, 0.0f, 3.0f);
+    addCell(db, "c", 10.0f, 12.0f, 0.0f, 3.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "单行重叠：合法化成功");
+    check(res.unplaced == 0 && res.unsupported == 0,
+          "单行重叠：无 unplaced/unsupported");
+    check(movableOverlapPairs(db) == 0, "单行重叠：重叠对数 = 0");
+    check(fixedOverlapPairs(db) == 0, "单行重叠：与固定终端重叠 = 0");
+
+    int badRow = -1, badSite = -1;
+    check(allOnRowAndSite(db, &badRow, &badSite),
+          "单行重叠：全部在行上且 site 对齐");
+    check(badRow == 0 && badSite == 0, "单行重叠：badRow/badSite 为 0");
+
+    checkNear(db.Nodes[0]->coor.x, 0.0, 1e-3, "a 在 x=0");
+    checkNear(db.Nodes[1]->coor.x, 10.0, 1e-3, "b 在 x=10");
+    checkNear(db.Nodes[2]->coor.x, 20.0, 1e-3, "c 在 x=20");
+    checkNear(db.Nodes[0]->coor.y, 0.0, 1e-3, "a 吸附到行 y=0");
+
+    checkNear(res.displacementL1,
+              (10.0 + 3.0) + (20.0 + 3.0) + 3.0, 1e-3,
+              "总位移 L1 = 10+3 + 20+3 + 3");
+}
+
+void testLegalizeObstacle()
+{
+    printf("[#5] 端到端：固定终端障碍\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    addCell(db, "t", 20.0f, 12.0f, 40.0f, 0.0f, true);
+    addCell(db, "a", 10.0f, 12.0f, 35.0f, 0.0f);
+    addCell(db, "b", 10.0f, 12.0f, 40.0f, 0.0f);
+    addCell(db, "c", 10.0f, 12.0f, 41.0f, 0.0f);
+
+    const float tx = db.Terminals[0]->coor.x;
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "障碍场景：合法化成功");
+    if (movableOverlapPairs(db) != 0)
+    {
+        for (size_t i = 0; i < db.Nodes.size(); ++i)
+            printf("         %s x=%.3f y=%.3f w=%.3f\n",
+                   db.Nodes[i]->name.c_str(), db.Nodes[i]->coor.x,
+                   db.Nodes[i]->coor.y, db.Nodes[i]->width);
+    }
+    check(movableOverlapPairs(db) == 0, "障碍场景：单元之间无重叠");
+    check(fixedOverlapPairs(db) == 0, "障碍场景：单元不压固定终端");
+    check(allOnRowAndSite(db, NULL, NULL), "障碍场景：全部在行/site 上");
+    checkNear(db.Terminals[0]->coor.x, tx, 1e-6, "固定终端坐标不变");
+
+    bool cross = false;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *m = db.Nodes[i];
+        if (m->coor.x < 40.0 && m->coor.x + m->width > 40.0) cross = true;
+    }
+    check(!cross, "没有单元跨过终端左边界 40");
+}
+
+void testLegalizeMultiRow()
+{
+    printf("[#5] 端到端：多行回退\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 20);
+    addRow(db, 12.0, 12.0, 0.0, 20);
+    addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "b", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "c", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "d", 10.0f, 12.0f, 0.0f, 0.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "两行：合法化成功");
+    check(res.unplaced == 0, "两行：无 unplaced");
+    check(movableOverlapPairs(db) == 0, "两行：无重叠");
+    check(allOnRowAndSite(db, NULL, NULL), "两行：全部在行/site 上");
+
+    int row0 = 0, row1 = 0;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        if (fabs((double)db.Nodes[i]->coor.y - 0.0) < 1e-3) ++row0;
+        else if (fabs((double)db.Nodes[i]->coor.y - 12.0) < 1e-3) ++row1;
+    }
+    check(row0 == 2 && row1 == 2, "两行：每行 2 个单元（第一行满后回退）");
+}
+
+void testLegalizeSiteStep()
+{
+    printf("[#5] 端到端：step=2\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 50, 2.0);
+    addCell(db, "a", 4.0f, 12.0f, 5.0f, 0.0f);
+    addCell(db, "b", 4.0f, 12.0f, 5.0f, 0.0f);
+    addCell(db, "c", 4.0f, 12.0f, 5.0f, 0.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "step=2：合法化成功");
+    check(movableOverlapPairs(db) == 0, "step=2：无重叠");
+
+    int bad = 0;
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const double u = (double)db.Nodes[i]->coor.x / 2.0;
+        if (fabs(u - round(u)) > 1e-3) ++bad;
+    }
+    check(bad == 0, "step=2：所有 x 落在 2 的网格上");
+}
+
+void testLegalizeIdempotent()
+{
+    printf("[#5] 端到端：幂等性\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "b", 10.0f, 12.0f, 3.0f, 0.0f);
+    addCell(db, "c", 10.0f, 12.0f, 6.0f, 0.0f);
+    addCell(db, "d", 10.0f, 12.0f, 9.0f, 0.0f);
+    addCell(db, "e", 10.0f, 12.0f, 12.0f, 0.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult r1;
+    check(legalize(db, opt, r1) == 0, "幂等性：第一次成功");
+    check(movableOverlapPairs(db) == 0, "幂等性：第一次无重叠");
+
+    LegalizeResult r2;
+    check(legalize(db, opt, r2) == 0, "幂等性：第二次成功");
+    checkNear(r2.displacementL1, 0.0, 1e-3,
+              "幂等性：第二次总位移约为 0");
+}
+
+void testLegalizeEdgeCases()
+{
+    printf("[#5] 端到端：边界\n");
+
+    // 高于行高的单元：计入 unsupported，不移动
+    PlaceData tall;
+    addRow(tall, 0.0, 12.0, 0.0, 100);
+    Module *big = addCell(tall, "macro", 20.0f, 24.0f, 10.0f, 10.0f);
+    LegalizeOptions opt;
+    LegalizeResult rt;
+    legalize(tall, opt, rt);
+    check(rt.unsupported == 1, "高于行高的单元计入 unsupported");
+    checkNear(big->coor.x, 10.0, 1e-6, "unsupported 单元不被移动");
+
+    // 空设计
+    PlaceData empty;
+    LegalizeResult re;
+    check(legalize(empty, opt, re) == 0, "空设计返回成功");
+    check(re.cells == 0 && re.rows == 0 && re.segments == 0,
+          "空设计指标为 0");
+}
+
+void testLegalizeHPWL()
+{
+    printf("[#5] 端到端：HPWL\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    Module *a = addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+    Module *b = addCell(db, "b", 10.0f, 12.0f, 0.0f, 0.0f);
+    addNet2(db, a, b);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "HPWL 场景：成功");
+    checkNear(res.hpwlBefore, 0.0, 1e-6, "合法化前 HPWL = 0（两单元重合）");
+    checkNear(res.hpwlAfter, 10.0, 1e-6,
+              "合法化后 HPWL = 10（中心相距 10）");
+    check(res.hpwlDeltaPct >= 0.0, "HPWL 变化率非负");
+}
+
 } // namespace
 
 int main()
@@ -513,6 +774,13 @@ int main()
     testClumpOverlap();
     testClumpSiteStep();
     testEngineTrialCommit();
+    testLegalizeSingleRow();
+    testLegalizeObstacle();
+    testLegalizeMultiRow();
+    testLegalizeSiteStep();
+    testLegalizeIdempotent();
+    testLegalizeEdgeCases();
+    testLegalizeHPWL();
 
     printf("\n结果: 通过 %d, 失败 %d\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

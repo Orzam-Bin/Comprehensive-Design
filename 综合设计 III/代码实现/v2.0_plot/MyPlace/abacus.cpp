@@ -116,8 +116,12 @@ bool sweepImpl(const AbacusSegment &seg,
             const bool noRoom = cur.x + cur.width > seg.hiSite;
             if (!overlap && !noRoom) break;
 
-            mergeRightIntoLeft(cur, left);
+            // 合并方向：left 是左邻居，cur 是右侧新 clump。
+            // 先拷贝 left（clumps.pop_back 会让引用失效），再合并。
+            AbacusClump merged = left;
+            mergeRightIntoLeft(merged, cur);
             clumps.pop_back();
+            cur = merged;
 
             prevEnd = clumps.empty()
                     ? seg.loSite

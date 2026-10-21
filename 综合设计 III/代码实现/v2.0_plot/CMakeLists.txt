@@ -36,6 +36,8 @@ add_executable(
     ${PROJECT_SOURCE_DIR}/MyPlace/density_grad.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/wirelength.cpp
     ${PROJECT_SOURCE_DIR}/MyPlace/dct.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/abacus.cpp
+    ${PROJECT_SOURCE_DIR}/MyPlace/legalize.cpp
     ${PROJECT_SOURCE_DIR}/PlaceData/bookshelf.cpp
     ${PROJECT_SOURCE_DIR}/Plot/plot.cpp
     ${PROJECT_SOURCE_DIR}/Plot/transform.cpp

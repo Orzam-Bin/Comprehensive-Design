@@ -87,6 +87,21 @@ SiteRow addRow(PlaceData &db, double bottom, double height,
     r.end.x = (float)(origin + sites * step);
     r.end.y = (float)(bottom + height);
     db.SiteRows.push_back(r);
+
+    // 解析器用所有行的并集算 chipRegion；测试里同步维护，
+    // 否则 countOutOfCore 会把合成布局全判成越界
+    if (db.SiteRows.size() == 1)
+    {
+        db.chipRegion.ll = POS_2D(r.start.x, r.start.y);
+        db.chipRegion.ur = POS_2D(r.end.x, r.end.y);
+    }
+    else
+    {
+        db.chipRegion.ll.x = std::min(db.chipRegion.ll.x, r.start.x);
+        db.chipRegion.ll.y = std::min(db.chipRegion.ll.y, r.start.y);
+        db.chipRegion.ur.x = std::max(db.chipRegion.ur.x, r.end.x);
+        db.chipRegion.ur.y = std::max(db.chipRegion.ur.y, r.end.y);
+    }
     return r;
 }
 
@@ -758,6 +773,66 @@ void testLegalizeHPWL()
     check(res.hpwlDeltaPct >= 0.0, "HPWL 变化率非负");
 }
 
+// ---------------------------------------------------------------------------
+// #6 指标扫描
+// ---------------------------------------------------------------------------
+
+void testMeasureLayout()
+{
+    printf("[#6] measureLayout：对齐与重叠\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "b", 10.0f, 12.0f, 5.0f, 0.0f);   // 与 a 重叠 5×12
+    addCell(db, "t", 10.0f, 12.0f, 20.0f, 0.0f, true);
+    addCell(db, "c", 10.0f, 12.0f, 25.0f, 0.0f);  // 与 t 重叠 5×12
+
+    LayoutMetrics m = measureLayout(db);
+    checkNear(m.rowAlignmentPct, 100.0, 1e-9, "行对齐率 100%");
+    checkNear(m.siteAlignmentPct, 100.0, 1e-9, "site 对齐率 100%");
+    check(m.outOfCore == 0, "越界单元 0");
+    check(m.overlapPairs == 1, "可移动重叠对数 = 1");
+    checkNear(m.overlapArea, 60.0, 1e-9, "可移动重叠面积 = 5×12");
+    check(m.fixedOverlapPairs == 1, "可移动–固定重叠对数 = 1");
+    checkNear(m.fixedOverlapArea, 60.0, 1e-9, "可移动–固定重叠面积 = 5×12");
+
+    // 不在行上的单元：行/site 对齐率下降，越界计数仍按 chipRegion
+    PlaceData db2;
+    addRow(db2, 0.0, 12.0, 0.0, 100);
+    addCell(db2, "a", 10.0f, 12.0f, 0.0f, 3.0f);
+    LayoutMetrics m2 = measureLayout(db2);
+    checkNear(m2.rowAlignmentPct, 0.0, 1e-9, "y 不在行上：行对齐率 0");
+    checkNear(m2.siteAlignmentPct, 0.0, 1e-9, "未行对齐时 site 对齐率 0");
+}
+
+void testLegalizeResultMetrics()
+{
+    printf("[#6] legalize 前后指标\n");
+
+    PlaceData db;
+    addRow(db, 0.0, 12.0, 0.0, 100);
+    addCell(db, "a", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "b", 10.0f, 12.0f, 0.0f, 0.0f);
+    addCell(db, "c", 10.0f, 12.0f, 0.0f, 0.0f);
+
+    LegalizeOptions opt;
+    LegalizeResult res;
+    check(legalize(db, opt, res) == 0, "指标场景：合法化成功");
+
+    check(res.before.overlapPairs == 3, "合法化前有 3 对重叠");
+    check(res.before.overlapArea > 0.0, "合法化前重叠面积 > 0");
+    checkNear(res.before.rowAlignmentPct, 100.0, 1e-9,
+              "合法化前行已对齐（y 本来就是行底边）");
+
+    check(res.after.overlapPairs == 0, "合法化后重叠对数 = 0");
+    checkNear(res.after.overlapArea, 0.0, 1e-9, "合法化后重叠面积 = 0");
+    checkNear(res.after.rowAlignmentPct, 100.0, 1e-9, "合法化后行对齐 100%");
+    checkNear(res.after.siteAlignmentPct, 100.0, 1e-9, "合法化后 site 对齐 100%");
+    check(res.after.outOfCore == 0, "合法化后越界 0");
+    check(res.after.fixedOverlapPairs == 0, "合法化后固定重叠 0");
+}
+
 } // namespace
 
 int main()
@@ -781,6 +856,8 @@ int main()
     testLegalizeIdempotent();
     testLegalizeEdgeCases();
     testLegalizeHPWL();
+    testMeasureLayout();
+    testLegalizeResultMetrics();
 
     printf("\n结果: 通过 %d, 失败 %d\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

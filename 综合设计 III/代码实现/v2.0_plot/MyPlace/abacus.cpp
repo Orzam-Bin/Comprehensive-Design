@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 // ===========================================================================
@@ -42,7 +43,8 @@ bool cellLess(const AbacusCell &a, const AbacusCell &b)
  * 若 prevEnd > hi - width，返回 prevEnd；调用方会用
  * 「是否还有空间」检查强制合并。
  */
-int optimalClumpX(const AbacusClump &c, int loSite, int hiSite, int prevEnd)
+int optimalClumpX(const AbacusClump &c, int loSite, int hiSite, int prevEnd,
+                  bool *prevBinds)
 {
     const double mean = c.sumTarget / (double)c.count;
     int x = (int)std::llround(mean);
@@ -50,7 +52,13 @@ int optimalClumpX(const AbacusClump &c, int loSite, int hiSite, int prevEnd)
     if (x < loSite) x = loSite;
     const int maxX = hiSite - c.width;
     if (x > maxX) x = maxX;
-    if (x < prevEnd) x = prevEnd;
+
+    // 无约束最优位置被左邻居挡住：不能只把它夹到 prevEnd，
+    // 否则得到的是「贴着左邻居」的局部解，而不是合并后的二次最优。
+    // 标记出来，让调用方合并 clump 后重算。
+    const bool binds = (x < prevEnd);
+    if (binds) x = prevEnd;
+    if (prevBinds) *prevBinds = binds;
     return x;
 }
 
@@ -105,16 +113,20 @@ bool sweepImpl(const AbacusSegment &seg,
         int prevEnd = clumps.empty()
                     ? seg.loSite
                     : clumps.back().x + clumps.back().width;
-        cur.x = optimalClumpX(cur, seg.loSite, seg.hiSite, prevEnd);
+        bool prevBinds = false;
+        cur.x = optimalClumpX(cur, seg.loSite, seg.hiSite, prevEnd, &prevBinds);
 
-        // 与左邻居重叠，或右侧已经没有空间 → 合并后重算。
-        // 后者只在 prevEnd > hiSite - width 时出现，必须合并而不能硬塞。
+        // 需要合并的三种情况：
+        //   1. 无约束最优位置被左邻居挡住（prevBinds）
+        //   2. 夹到 prevEnd 后仍与左邻居重叠
+        //   3. 段右侧已经没有空间
+        // 只做 2/3 会漏掉「贴着左邻居」的次优解；thin1 就是一个例子。
         while (!clumps.empty())
         {
             const AbacusClump &left = clumps.back();
             const bool overlap = cur.x < left.x + left.width;
             const bool noRoom = cur.x + cur.width > seg.hiSite;
-            if (!overlap && !noRoom) break;
+            if (!prevBinds && !overlap && !noRoom) break;
 
             // 合并方向：left 是左邻居，cur 是右侧新 clump。
             // 先拷贝 left（clumps.pop_back 会让引用失效），再合并。
@@ -126,7 +138,7 @@ bool sweepImpl(const AbacusSegment &seg,
             prevEnd = clumps.empty()
                     ? seg.loSite
                     : clumps.back().x + clumps.back().width;
-            cur.x = optimalClumpX(cur, seg.loSite, seg.hiSite, prevEnd);
+            cur.x = optimalClumpX(cur, seg.loSite, seg.hiSite, prevEnd, &prevBinds);
         }
 
         clumps.push_back(cur);

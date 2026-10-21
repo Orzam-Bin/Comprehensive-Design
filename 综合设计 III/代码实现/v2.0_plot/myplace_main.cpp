@@ -2,6 +2,7 @@
 #include "placedata.h"
 #include "bookshelf.h"
 #include "eplace.h"
+#include "legalize.h"
 #include "gdsii.h"
 #include "plot.h"
 #include <climits>
@@ -78,6 +79,14 @@ static string datasetName(const string &auxPath)
  *   --plot-meta <file>           输出绘图元数据（供 Python 独立复核）
  *   --gds <file>                 导出 GDSII（可选，不引第三方库）
  *
+ * 任务7 选项（后处理，在算法/--plot-from 之后、--save 之前执行）：
+ *   --legalize                   Abacus 合法化（行对齐 + 消除重叠 + 避障）
+ *   --legalize-window <N>        候选行上下各 N 行（默认 8）
+ *   --legalize-segments <N>      每行最多试探 N 个自由段（默认 4）
+ *   --legalize-y-weight <w>      y 位移权重（默认 1.0）
+ *   --legalize-trace             打印分段/候选统计
+ *   --legalize-csv <file>        追加一行合法化指标到 CSV
+ *
  * 每次调用只跑**一种**算法：三种算法各自负责自己的初值，
  * 不依赖上一次调用的残留状态，这样实验脚本可以独立地重复任何一行。
  *
@@ -115,6 +124,7 @@ int main(int argc, char *argv[])
     const bool wantQuad    = hasFlag(argc, argv, "--quad");
     const bool wantCluster = hasFlag(argc, argv, "--cluster");
     const bool wantEplace  = hasFlag(argc, argv, "--eplace");
+    const bool wantLegalize = hasFlag(argc, argv, "--legalize");
 
     const string plotPath = optValue(argc, argv, "--plot", "");
     const string plotFrom = optValue(argc, argv, "--plot-from", "");
@@ -129,9 +139,17 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (!plotFrom.empty() && !wantPlot && !wantGds)
+    if (!plotFrom.empty() && !wantPlot && !wantGds && !wantLegalize &&
+        optValue(argc, argv, "--save", "").empty())
     {
-        cerr << "--plot-from 需要同时指定 --plot 或 --gds" << endl;
+        cerr << "--plot-from 需要同时指定 --plot、--gds、--legalize 或 --save" << endl;
+        return 1;
+    }
+
+    if (!hasFlag(argc, argv, "--legalize") &&
+        !optValue(argc, argv, "--legalize-csv", "").empty())
+    {
+        cerr << "--legalize-csv 需要同时指定 --legalize" << endl;
         return 1;
     }
 
@@ -150,7 +168,7 @@ int main(int argc, char *argv[])
     }
 
     if (!wantHPWL && !wantRandom && !wantQuad && !wantCluster && !wantEplace &&
-        !wantPlot && !wantGds)
+        !wantPlot && !wantGds && !wantLegalize)
         return 0;                       // 默认路径：到 SUMMARIES 为止，逐字节对齐参考输出
 
     const unsigned seed = (unsigned)strtoul(
@@ -400,6 +418,133 @@ int main(int argc, char *argv[])
         }
     }
 
+    // ---- 任务7：Abacus 合法化（后处理） ----
+    // 顺序固定：算法 / --plot-from → 合法化 → 保存 → 绘图 → GDS。
+    bool legalizeFailed = false;
+    if (wantLegalize)
+    {
+        PLACEMENT::LegalizeOptions lopt;
+
+        const string windowStr = optValue(argc, argv, "--legalize-window", "");
+        if (!windowStr.empty())
+        {
+            lopt.rowWindow = atoi(windowStr.c_str());
+            if (lopt.rowWindow < 1)
+            {
+                cerr << "--legalize-window 必须是正整数" << endl;
+                return 1;
+            }
+        }
+
+        const string segStr = optValue(argc, argv, "--legalize-segments", "");
+        if (!segStr.empty())
+        {
+            lopt.segmentsPerRow = atoi(segStr.c_str());
+            if (lopt.segmentsPerRow < 1)
+            {
+                cerr << "--legalize-segments 必须是正整数" << endl;
+                return 1;
+            }
+        }
+
+        const string ywStr = optValue(argc, argv, "--legalize-y-weight", "");
+        if (!ywStr.empty())
+        {
+            lopt.yWeight = atof(ywStr.c_str());
+            if (!(lopt.yWeight > 0.0))
+            {
+                cerr << "--legalize-y-weight 必须大于 0" << endl;
+                return 1;
+            }
+        }
+        lopt.trace = hasFlag(argc, argv, "--legalize-trace");
+
+        string legalizeInput = "pl";
+        if (wantEplace)        legalizeInput = "eplace";
+        else if (wantQuad)     legalizeInput = "quad";
+        else if (wantCluster)  legalizeInput = "cluster";
+        else if (wantRandom)   legalizeInput = "random";
+
+        PLACEMENT::LegalizeResult lres;
+        const int legalizeRc = PLACEMENT::legalize(*placedata, lopt, lres);
+        legalizeFailed = (legalizeRc != 0);
+
+        cout << "--- TASK7 ---" << endl;
+        cout << "dataset: " << datasetName_ << endl;
+        cout << "legalize_input: " << legalizeInput << endl;
+        cout << "cells: " << lres.cells << endl;
+        cout << "rows: " << lres.rows << endl;
+        cout << "segments: " << lres.segments << endl;
+        cout << "candidate_trials: " << lres.candidateTrials << endl;
+        cout << "unplaced: " << lres.unplaced << endl;
+        cout << "unsupported: " << lres.unsupported << endl;
+        cout << "hpwl_before: " << (long long)lres.hpwlBefore << endl;
+        cout << "hpwl_after: " << (long long)lres.hpwlAfter << endl;
+        cout << "hpwl_delta_pct: " << lres.hpwlDeltaPct << endl;
+        cout << "overlap_pairs_before: " << lres.before.overlapPairs << endl;
+        cout << "overlap_area_before: " << lres.before.overlapArea << endl;
+        cout << "overlap_pairs_after: " << lres.after.overlapPairs << endl;
+        cout << "overlap_area_after: " << lres.after.overlapArea << endl;
+        cout << "fixed_overlap_pairs_before: " << lres.before.fixedOverlapPairs << endl;
+        cout << "fixed_overlap_area_before: " << lres.before.fixedOverlapArea << endl;
+        cout << "fixed_overlap_pairs_after: " << lres.after.fixedOverlapPairs << endl;
+        cout << "fixed_overlap_area_after: " << lres.after.fixedOverlapArea << endl;
+        cout << "row_alignment_before: " << lres.before.rowAlignmentPct << endl;
+        cout << "row_alignment_after: " << lres.after.rowAlignmentPct << endl;
+        cout << "site_alignment_before: " << lres.before.siteAlignmentPct << endl;
+        cout << "site_alignment_after: " << lres.after.siteAlignmentPct << endl;
+        cout << "out_of_core_before: " << lres.before.outOfCore << endl;
+        cout << "out_of_core_after: " << lres.after.outOfCore << endl;
+        cout << "displacement_l1: " << lres.displacementL1 << endl;
+        cout << "displacement_l2: " << lres.displacementL2 << endl;
+        cout << "displacement_max: " << lres.displacementMax << endl;
+        cout << "time_s: " << lres.seconds << endl;
+
+        const string lcsv = optValue(argc, argv, "--legalize-csv", "");
+        if (!lcsv.empty())
+        {
+            ofstream csv(lcsv.c_str(), ios::app);
+            if (!csv.is_open())
+            {
+                cerr << "无法写入 CSV: " << lcsv << endl;
+                return 1;
+            }
+            if (csv.tellp() == 0)
+                csv << "dataset,input,cells,rows,segments,candidate_trials,"
+                       "unplaced,unsupported,hpwl_before,hpwl_after,hpwl_delta_pct,"
+                       "overlap_pairs_before,overlap_area_before,"
+                       "overlap_pairs_after,overlap_area_after,"
+                       "fixed_overlap_pairs_after,fixed_overlap_area_after,"
+                       "row_alignment_before,row_alignment_after,site_alignment_after,"
+                       "out_of_core_before,out_of_core_after,"
+                       "displacement_l1,displacement_l2,displacement_max,time_s\n";
+            csv.precision(9);
+            csv << datasetName_ << "," << legalizeInput << ","
+                << lres.cells << "," << lres.rows << "," << lres.segments << ","
+                << lres.candidateTrials << "," << lres.unplaced << ","
+                << lres.unsupported << ","
+                << (long long)lres.hpwlBefore << ","
+                << (long long)lres.hpwlAfter << ","
+                << lres.hpwlDeltaPct << ","
+                << lres.before.overlapPairs << "," << lres.before.overlapArea << ","
+                << lres.after.overlapPairs << "," << lres.after.overlapArea << ","
+                << lres.after.fixedOverlapPairs << "," << lres.after.fixedOverlapArea << ","
+                << lres.before.rowAlignmentPct << "," << lres.after.rowAlignmentPct << ","
+                << lres.after.siteAlignmentPct << ","
+                << lres.before.outOfCore << "," << lres.after.outOfCore << ","
+                << lres.displacementL1 << "," << lres.displacementL2 << ","
+                << lres.displacementMax << "," << lres.seconds << "\n";
+        }
+
+        if (legalizeFailed)
+            cerr << "合法化未通过验收：unplaced=" << lres.unplaced
+                 << "，row_alignment=" << lres.after.rowAlignmentPct
+                 << "，site_alignment=" << lres.after.siteAlignmentPct
+                 << "，overlap=" << lres.after.overlapArea
+                 << "，fixed_overlap=" << lres.after.fixedOverlapArea
+                 << "，out_of_core=" << lres.after.outOfCore << endl;
+    }
+
     if (!savePath.empty())
     {
         if (PLACEMENT::savePlacement(*placedata, savePath) == 0)
@@ -412,7 +557,8 @@ int main(int argc, char *argv[])
         PLOT::PlotOptions popt;
         popt.dataset = datasetName_;
 
-        if (wantEplace)       popt.stage = "eplace";
+        if (wantLegalize)     popt.stage = "legal";
+        else if (wantEplace)  popt.stage = "eplace";
         else if (wantQuad)    popt.stage = "quad";
         else if (wantCluster) popt.stage = "cluster";
         else if (wantRandom)  popt.stage = "random";
@@ -516,5 +662,5 @@ int main(int argc, char *argv[])
         cout << "gds_time_s: " << gres.seconds << endl;
     }
 
-    return 0;
+    return legalizeFailed ? 1 : 0;
 }

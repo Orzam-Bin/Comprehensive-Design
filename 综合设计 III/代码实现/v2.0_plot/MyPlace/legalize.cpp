@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <limits>
+#include <unordered_map>
 
 // ===========================================================================
 // 任务7：布局合法化
@@ -181,6 +183,166 @@ bool alignToSite(const Interval &free, const RowBuild &row,
     *loSite = (int)lo;
     *hiSite = (int)hi;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// 指标扫描：行/site 对齐、越界、重叠
+// ---------------------------------------------------------------------------
+
+struct MRect
+{
+    double x0, y0, x1, y1;
+};
+
+double rectOverlapArea(const MRect &a, const MRect &b)
+{
+    const double w = std::min(a.x1, b.x1) - std::max(a.x0, b.x0);
+    const double h = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
+    return (w > 0.0 && h > 0.0) ? w * h : 0.0;
+}
+
+inline long long binKey(int ix, int iy)
+{
+    return ((long long)(unsigned int)ix << 32) |
+           (long long)(unsigned int)iy;
+}
+
+void makeRect(const Module *m, MRect &r)
+{
+    r.x0 = (double)m->coor.x;
+    r.y0 = (double)m->coor.y;
+    r.x1 = r.x0 + (double)m->width;
+    r.y1 = r.y0 + (double)m->height;
+}
+
+/**
+ * 可移动–可移动重叠。
+ *
+ * 每个单元只放进「左下角所在 bin」；查询时看 3×3 邻域。
+ * bin 边长 >= 所有可移动单元的最大宽/高，因此只要两个矩形相交，
+ * 它们的左下角 bin 下标最多相差 1，3×3 邻域一定覆盖；
+ * 同时每个 pair 只在后插入的单元处检查一次，不需要去重集合。
+ */
+void scanMovableOverlaps(const std::vector<MRect> &rects,
+                         long long *pairs, double *area)
+{
+    *pairs = 0;
+    *area = 0.0;
+    if (rects.empty()) return;
+
+    double maxDim = 64.0;
+    for (size_t i = 0; i < rects.size(); ++i)
+    {
+        maxDim = std::max(maxDim, rects[i].x1 - rects[i].x0);
+        maxDim = std::max(maxDim, rects[i].y1 - rects[i].y0);
+    }
+    const double S = maxDim;
+
+    std::unordered_map<long long, std::vector<int> > grid;
+    grid.reserve(rects.size() * 2);
+
+    for (size_t i = 0; i < rects.size(); ++i)
+    {
+        const MRect &r = rects[i];
+        const int bx = (int)std::floor(r.x0 / S);
+        const int by = (int)std::floor(r.y0 / S);
+
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            for (int dy = -1; dy <= 1; ++dy)
+            {
+                const std::vector<int> *bucket = NULL;
+                std::unordered_map<long long, std::vector<int> >::const_iterator it =
+                    grid.find(binKey(bx + dx, by + dy));
+                if (it == grid.end()) continue;
+                bucket = &it->second;
+                for (size_t k = 0; k < bucket->size(); ++k)
+                {
+                    const int j = (*bucket)[k];
+                    const double a = rectOverlapArea(rects[j], r);
+                    if (a > 0.0)
+                    {
+                        ++(*pairs);
+                        *area += a;
+                    }
+                }
+            }
+        }
+
+        grid[binKey(bx, by)].push_back((int)i);
+    }
+}
+
+/**
+ * 可移动–固定障碍重叠。
+ *
+ * 障碍物可能很大（终端有 500×2136），所以把它放进覆盖到的所有 bin；
+ * 可移动单元查询自己覆盖的 bin，再用 sort/unique 去掉重复的障碍物 id。
+ */
+void scanFixedOverlaps(const std::vector<MRect> &movable,
+                       const std::vector<MRect> &obstacles,
+                       long long *pairs, double *area)
+{
+    *pairs = 0;
+    *area = 0.0;
+    if (movable.empty() || obstacles.empty()) return;
+
+    double maxDim = 64.0;
+    for (size_t i = 0; i < movable.size(); ++i)
+    {
+        maxDim = std::max(maxDim, movable[i].x1 - movable[i].x0);
+        maxDim = std::max(maxDim, movable[i].y1 - movable[i].y0);
+    }
+    const double S = maxDim;
+
+    std::unordered_map<long long, std::vector<int> > grid;
+    for (size_t i = 0; i < obstacles.size(); ++i)
+    {
+        const MRect &o = obstacles[i];
+        const int bx0 = (int)std::floor(o.x0 / S);
+        const int bx1 = (int)std::floor(o.x1 / S);
+        const int by0 = (int)std::floor(o.y0 / S);
+        const int by1 = (int)std::floor(o.y1 / S);
+        for (int bx = bx0; bx <= bx1; ++bx)
+            for (int by = by0; by <= by1; ++by)
+                grid[binKey(bx, by)].push_back((int)i);
+    }
+
+    std::vector<int> cand;
+    for (size_t i = 0; i < movable.size(); ++i)
+    {
+        const MRect &r = movable[i];
+        const int bx0 = (int)std::floor(r.x0 / S);
+        const int bx1 = (int)std::floor(r.x1 / S);
+        const int by0 = (int)std::floor(r.y0 / S);
+        const int by1 = (int)std::floor(r.y1 / S);
+
+        cand.clear();
+        for (int bx = bx0; bx <= bx1; ++bx)
+        {
+            for (int by = by0; by <= by1; ++by)
+            {
+                std::unordered_map<long long, std::vector<int> >::const_iterator it =
+                    grid.find(binKey(bx, by));
+                if (it == grid.end()) continue;
+                cand.insert(cand.end(), it->second.begin(), it->second.end());
+            }
+        }
+        if (cand.empty()) continue;
+
+        std::sort(cand.begin(), cand.end());
+        cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+
+        for (size_t k = 0; k < cand.size(); ++k)
+        {
+            const double a = rectOverlapArea(r, obstacles[cand[k]]);
+            if (a > 0.0)
+            {
+                ++(*pairs);
+                *area += a;
+            }
+        }
+    }
 }
 
 /** 待合法化的可移动单元（坐标在进入主循环前固定）。 */
@@ -379,6 +541,15 @@ int placeAllCells(PlaceData &db, LegalizeModel &model,
                     const double cost = (newCost - seg.cost) +
                                         opt.yWeight * dy * dy;
 
+                    if (opt.trace && cells.size() <= 20)
+                    {
+                        fprintf(stderr,
+                                "  cell %s target(%.3f,%.3f) row %.3f seg %d "
+                                "trial %.3f old %.3f dy %.3f cost %.3f\n",
+                                m->name.c_str(), wc.targetX, wc.targetY,
+                                row.y, segIdx, newCost, seg.cost, dy, cost);
+                    }
+
                     if (cost < bestCost - 1e-12)
                     {
                         bestCost = cost;
@@ -406,6 +577,10 @@ int placeAllCells(PlaceData &db, LegalizeModel &model,
     if (trialsOut)      *trialsOut = engine.trials();
     if (unplacedOut)    *unplacedOut = unplaced;
     if (unsupportedOut) *unsupportedOut = unsupported;
+
+    if (opt.trace)
+        fprintf(stderr, "[task7] trials=%d unplaced=%d unsupported=%d\n",
+                engine.trials(), unplaced, unsupported);
 
     return (unplaced == 0) ? 0 : 1;
 }
@@ -483,6 +658,119 @@ void buildLegalizeModel(const PlaceData &db, LegalizeModel &model)
     }
 }
 
+LayoutMetrics measureLayout(const PlaceData &db)
+{
+    LayoutMetrics m;
+
+    std::vector<const Module *> movable;
+    std::vector<MRect> movableRects;
+    std::vector<MRect> obstacleRects;
+
+    for (size_t i = 0; i < db.Nodes.size(); ++i)
+    {
+        const Module *mod = db.Nodes[i];
+        if (!mod) continue;
+        MRect r;
+        makeRect(mod, r);
+        if (mod->isFixed)
+        {
+            obstacleRects.push_back(r);
+        }
+        else
+        {
+            movable.push_back(mod);
+            movableRects.push_back(r);
+        }
+    }
+    for (size_t i = 0; i < db.Terminals.size(); ++i)
+    {
+        const Module *mod = db.Terminals[i];
+        if (!mod) continue;
+        MRect r;
+        makeRect(mod, r);
+        obstacleRects.push_back(r);
+    }
+
+    if (movable.empty())
+    {
+        m.rowAlignmentPct = 100.0;
+        m.siteAlignmentPct = 100.0;
+        m.outOfCore = countOutOfCore(db);
+        return m;
+    }
+
+    // 行按 y 排序，便于二分找最近行
+    std::vector<int> rowOrder;
+    rowOrder.reserve(db.SiteRows.size());
+    for (size_t i = 0; i < db.SiteRows.size(); ++i)
+    {
+        const SiteRow &r = db.SiteRows[i];
+        if (r.height > 0.0 && r.step > 0.0) rowOrder.push_back((int)i);
+    }
+    std::sort(rowOrder.begin(), rowOrder.end(),
+              [&db](int a, int b)
+              {
+                  if (db.SiteRows[a].bottom != db.SiteRows[b].bottom)
+                      return db.SiteRows[a].bottom < db.SiteRows[b].bottom;
+                  return a < b;
+              });
+
+    int aligned = 0;
+    int siteAligned = 0;
+    const double eps = 1e-3;
+
+    for (size_t i = 0; i < movable.size(); ++i)
+    {
+        const Module *mod = movable[i];
+        const double x = (double)mod->coor.x;
+        const double y = (double)mod->coor.y;
+
+        int pos = 0;
+        int lo = 0, hi = (int)rowOrder.size();
+        while (lo < hi)
+        {
+            const int mid = lo + (hi - lo) / 2;
+            if ((double)db.SiteRows[rowOrder[mid]].bottom < y) lo = mid + 1;
+            else                                               hi = mid;
+        }
+        pos = lo;
+
+        bool rowOk = false;
+        const SiteRow *matched = NULL;
+        const int from = std::max(0, pos - 2);
+        const int to = std::min((int)rowOrder.size() - 1, pos + 1);
+        for (int k = from; k <= to; ++k)
+        {
+            const SiteRow &r = db.SiteRows[rowOrder[k]];
+            if (std::fabs(y - (double)r.bottom) > eps) continue;
+            if ((double)mod->height > (double)r.height + 1e-6) continue;
+            rowOk = true;
+            matched = &r;
+            break;
+        }
+
+        if (!rowOk) continue;
+        ++aligned;
+
+        if (matched && matched->step > 0.0)
+        {
+            const double u = (x - (double)matched->start.x) / (double)matched->step;
+            if (std::fabs(u - std::round(u)) <= eps) ++siteAligned;
+        }
+    }
+
+    const double n = (double)movable.size();
+    m.rowAlignmentPct = 100.0 * (double)aligned / n;
+    m.siteAlignmentPct = 100.0 * (double)siteAligned / n;
+    m.outOfCore = countOutOfCore(db);
+
+    scanMovableOverlaps(movableRects, &m.overlapPairs, &m.overlapArea);
+    scanFixedOverlaps(movableRects, obstacleRects,
+                      &m.fixedOverlapPairs, &m.fixedOverlapArea);
+
+    return m;
+}
+
 int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
 {
     const clock_t t0 = clock();
@@ -492,6 +780,10 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
     buildLegalizeModel(db, model);
     res.rows = (int)model.rows.size();
     res.segments = (int)model.segments.size();
+
+    if (opt.trace)
+        fprintf(stderr, "[task7] rows=%d segments=%d\n",
+                res.rows, res.segments);
 
     std::vector<WorkCell> cells;
     cells.reserve(db.Nodes.size());
@@ -512,6 +804,7 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
     res.cells = (int)cells.size();
 
     res.hpwlBefore = calcTotalHPWL(db);
+    if (opt.checkBefore) res.before = measureLayout(db);
 
     std::sort(cells.begin(), cells.end(), workCellLess);
 
@@ -543,8 +836,19 @@ int legalize(PlaceData &db, const LegalizeOptions &opt, LegalizeResult &res)
     else
         res.hpwlDeltaPct = 0.0;
 
+    res.after = measureLayout(db);
     res.seconds = (double)(clock() - t0) / CLOCKS_PER_SEC;
-    return (unplaced == 0) ? 0 : 1;
+
+    const double needPct = 99.999;
+    const bool ok =
+        unplaced == 0 &&
+        res.after.rowAlignmentPct >= needPct &&
+        res.after.siteAlignmentPct >= needPct &&
+        res.after.outOfCore == 0 &&
+        res.after.overlapArea <= 1e-6 &&
+        res.after.fixedOverlapArea <= 1e-6;
+
+    return ok ? 0 : 1;
 }
 
 } // namespace PLACEMENT

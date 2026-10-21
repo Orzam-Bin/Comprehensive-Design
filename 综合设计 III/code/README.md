@@ -23,7 +23,7 @@ cmake --build build -j4
 | `src/PlaceData/` | BookShelf `.aux/.scl/.nodes/.nets/.pl` 解析 |
 | `src/MyPlace/` | 任务4/5/7：HPWL、随机/聚类/二次方程、ePlace、Abacus |
 | `src/Plot/` | 任务6：坐标变换、CImg 渲染、GDSII 导出 |
-| `src/myplace_main.cpp` | CLI 入口与任务4–7 选项编排 |
+| `src/main.cpp` | CLI 入口与任务4–7 选项编排 |
 | `tests/unit/` | task4/5/6/7 单元测试 |
 | `tests/classroom/` | 课堂测试1 逐字符回归 |
 | `data/BookShelf/` | thin1 / adaptec1 / adaptec4 |

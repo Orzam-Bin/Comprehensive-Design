@@ -26,7 +26,7 @@ message(STATUS "FFTW3 library: ${FFTW3_LIBRARY}")
 # Declare the executable target built from your sources
 add_executable(
     myplace
-    ${PROJECT_SOURCE_DIR}/src/myplace_main.cpp
+    ${PROJECT_SOURCE_DIR}/src/main.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/myplace.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/sparse_solver.cpp
     ${PROJECT_SOURCE_DIR}/src/MyPlace/quadratic.cpp
@@ -57,7 +57,7 @@ target_link_libraries(myplace "-lpthread -lm -ldl -lX11")
 target_link_libraries(myplace ${FFTW3_LIBRARY})
 
 # ---- 任务4 单元测试 ----
-# 测试只覆盖算法层，所以不链接 myplace_main.cpp 与 Plot/，
+# 测试只覆盖算法层，所以不链接 main.cpp 与 Plot/，
 # 这样它也不需要 CImg 和 X11。
 enable_testing()
 add_executable(

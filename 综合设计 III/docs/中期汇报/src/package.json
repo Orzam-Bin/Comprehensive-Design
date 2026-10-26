@@ -1,0 +1,12 @@
+{
+  "name": "midterm-ppt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "生成《综合设计 III 中期汇报》PPT",
+  "scripts": {
+    "build": "node make_ppt.js"
+  },
+  "dependencies": {
+    "pptxgenjs": "^4.0.1"
+  }
+}
